@@ -218,11 +218,20 @@ service cloud.firestore {
 
     // ─── Halloween Monster Walk — public event ────────────────────────────────
     // Reads are public (no login needed to view sightings on the event page).
-    // Writes are open because auth is enforced at the API-route level via the
-    // admin password header — Firestore auth is not available in server routes.
+    // Writes happen only in the Monster Walk API through the Firebase Admin
+    // SDK, which bypasses these rules, after it has checked the poster is an
+    // approved member or an event admin. Browsers can never write — that is
+    // what stops anyone skipping the approval queue.
     match /halloween_photos/{photoId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
+    }
+
+    // Residents registered for the Monster Walk and whether an admin has
+    // approved them to post. Admin SDK only; a user may read their own record.
+    match /halloween_members/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
     }
   }
 }
