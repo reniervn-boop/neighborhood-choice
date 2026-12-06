@@ -168,3 +168,36 @@ All of it has a `TODO(client)` comment and an honest empty state on screen:
   011 490 7516, which appears on no official City Power channel. It now says
   011 490 7484 with 0800 202 925 as the toll-free alternative, both taken from
   City Power's own published contact details. Worth one phone call to confirm.
+
+## Cron jobs and the Vercel plan
+
+`vercel.json` declares two cron jobs. **On the Hobby plan Vercel allows at most
+two, and each may run only once per day.** A deployment with a more frequent
+schedule does not build and fail — Vercel rejects the configuration outright,
+and the whole deployment is marked failed with a link to
+`vercel.com/docs/cron-jobs/usage-and-pricing`. This happened on the first
+production push of the next-level build: `/api/notify` was set to
+`*/5 * * * *`, which is legal on Pro and illegal on Hobby.
+
+`/api/notify` is therefore a **daily sweep** (`0 4 * * *`), not a five-minute
+one. Read what that does and does not cost before changing it:
+
+- **The primary delivery path is unaffected.** `kickFanOut()` in
+  `lib/services/notificationService.ts` drains the queue the moment a
+  notification is created, using the sender's own ID token. A break-in alert
+  still goes out immediately.
+- **What the sweep covers is the kick failing** — the sender was offline, or
+  navigated away before `keepalive` flushed. Those notifications now wait up to
+  24 hours instead of 5 minutes.
+
+For a security alert that fallback window is too wide. Two ways to close it,
+neither of which blocks a deploy:
+
+1. **Vercel Pro** — restore `*/5 * * * *` in `vercel.json` and nothing else
+   changes.
+2. **An external scheduler** — have GitHub Actions (or cron-job.org) POST to
+   `/api/notify` every five minutes with the `NOTIFY_SECRET` bearer token. The
+   route already accepts that secret, so no application code changes.
+
+Do not simply delete the cron. The sweep is also what retries a push that the
+FCM call failed on.
