@@ -532,3 +532,84 @@ export const NOTICE_KIND_ICONS: Record<string, string> = {
   water: '💧',
   roads: '🛣️',
 };
+
+// ─── Internet / network status pages ────────────────────────────────────────
+
+/**
+ * Which ISPs' status pages the City screen reads.
+ *
+ * Atomic publishes an Instatus v3 feed, which is a documented public format
+ * with no key and no quota — two endpoints, `summary.json` for incidents and
+ * `components.json` for the per-component health. Several other South African
+ * ISPs publish the same format, so this is a list rather than one hardcoded
+ * provider: adding a neighbour's ISP is a config entry, not code.
+ *
+ * `supportMatchers` is the important field. Instatus has no notion of "this
+ * component is the help desk rather than the network", so without it the card
+ * would tell residents their internet is down whenever the ISP's live chat is
+ * having a bad day — which is exactly what Atomic's page said on the day this
+ * was written. Match on the component's own name or its parent group's name,
+ * lower-cased, substring.
+ */
+export interface NetworkProviderConfig {
+  id: string;
+  name: string;
+  /** Instatus `/v3/summary.json` — page badge plus open incidents. */
+  summaryUrl: string;
+  /** Instatus `/v3/components.json` — per-component health. */
+  componentsUrl: string;
+  /** Where to send a resident who wants the provider's own page. */
+  statusPageUrl: string;
+  /** Lower-cased substrings marking a component as help desk, not network. */
+  supportMatchers: readonly string[];
+}
+
+export const NETWORK_PROVIDERS: readonly NetworkProviderConfig[] = [
+  {
+    id: 'atomic',
+    name: 'Atomic Network',
+    summaryUrl: 'https://status.atomic.co.za/v3/summary.json',
+    componentsUrl: 'https://status.atomic.co.za/v3/components.json',
+    statusPageUrl: 'https://status.atomic.co.za',
+    /**
+     * Atomic groups its own tooling under "Atomic Systems" (Phones, Chat,
+     * Website, Email & Ticket System). The group name alone is enough here;
+     * the rest are kept as a safety net in case the grouping is changed.
+     */
+    supportMatchers: [
+      'atomic systems',
+      'phone',
+      'chat',
+      'website',
+      'email',
+      'ticket',
+      'portal',
+      'billing',
+    ],
+  },
+];
+
+export const NETWORK_CACHE = {
+  /**
+   * Five minutes.
+   *
+   * Unlike EskomSePush this costs nothing — no key, no credits — so the limit
+   * is politeness rather than quota. Atomic's own responses carry
+   * `max-age=120`, so refreshing faster than that cannot produce newer data
+   * anyway; 300 sits just above it and keeps a suburb-wide 06:00 rush off
+   * their origin.
+   */
+  seconds: 300,
+  /** Give up on a slow status page rather than hanging the City screen. */
+  timeoutMs: 6000,
+} as const;
+
+/**
+ * How long an incident can sit open before the card stops calling it news.
+ *
+ * Status pages accumulate incidents nobody closed. Atomic's "Whatsapp Outage"
+ * was open and INVESTIGATING for nearly three months. Presenting that as
+ * something happening right now trains residents to ignore the card, so past
+ * this age it is shown with its real age and visually demoted instead.
+ */
+export const NETWORK_STALE_INCIDENT_MS = 48 * 60 * 60 * 1000;

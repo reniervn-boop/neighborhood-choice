@@ -257,3 +257,100 @@ export interface FixItPlaybook {
    */
   expected: string | null;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Internet / network status (Instatus-backed status pages)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * ── Why this is not just "show the status page's own badge" ─────────────────
+ *
+ * Atomic's status page reported `ONEPARTIALOUTAGE` on the day this was built.
+ * Read literally, that is a red banner telling the whole suburb their internet
+ * is broken. It was not. Every fibre network (Octotel, Frogfoot, Vumatel,
+ * Openserve), every upstream NAP and the Atomic core were all OPERATIONAL. The
+ * one degraded component was Atomic's own support *chat*, and the one open
+ * incident — "Whatsapp Outage" — had been sitting in INVESTIGATING since
+ * 10 September, nearly three months.
+ *
+ * So the page-level badge conflates two questions a resident never confuses:
+ *
+ *   "Is my internet down?"            → connectivity components
+ *   "Can I reach them to complain?"   → support components
+ *
+ * The first decides whether somebody reboots their router at 6am. The second
+ * only matters once they already know something is wrong. This module keeps
+ * them apart, and derives the headline from the connectivity components rather
+ * than from `page.status`, which is the field that was wrong.
+ */
+export type NetworkHealth =
+  | 'operational'
+  | 'degraded'
+  | 'partial-outage'
+  | 'major-outage'
+  | 'maintenance'
+  | 'unknown';
+
+export type NetworkProblem =
+  /** No providers configured in cityConfig. */
+  | 'not-configured'
+  /** The status page could not be reached at all. */
+  | 'unreachable'
+  /** Reached it, but the payload was not the shape we understand. */
+  | 'malformed';
+
+/** One component on a provider's status page. */
+export interface NetworkComponent {
+  id: string;
+  /** Display name, decorative leading emoji removed. */
+  name: string;
+  status: NetworkHealth;
+  /** Parent component's name when this one is nested, else null. */
+  group: string | null;
+}
+
+/** An open incident or scheduled maintenance. */
+export interface NetworkIncident {
+  id: string;
+  name: string;
+  /** How bad the provider says it is. */
+  impact: NetworkHealth;
+  /** Provider's own workflow state, e.g. INVESTIGATING, MONITORING. */
+  stage: string | null;
+  startedAt: number;
+  updatedAt: number | null;
+  /** The most recent update text the provider posted, if any. */
+  lastMessage: string | null;
+  url: string | null;
+  kind: 'incident' | 'maintenance';
+}
+
+/** One provider's status, already split into the two questions above. */
+export interface NetworkProviderView {
+  id: string;
+  name: string;
+  statusPageUrl: string;
+  /**
+   * Worst status across components that affect getting online. This is the
+   * headline. Derived from components, never from the page-level badge.
+   */
+  connectivity: NetworkHealth;
+  /** Worst status across the provider's own help channels. Secondary. */
+  support: NetworkHealth;
+  connectivityComponents: NetworkComponent[];
+  supportComponents: NetworkComponent[];
+  incidents: NetworkIncident[];
+  /** True when this provider's fetch failed and nothing could be read. */
+  failed: boolean;
+}
+
+/** Everything the network card needs, in one shape. */
+export interface NetworkStatusView {
+  status: 'ok' | 'problem';
+  problem: NetworkProblem | null;
+  providers: NetworkProviderView[];
+  /** Epoch ms the upstream data was fetched. */
+  fetchedAt: number;
+  /** True when served from the in-process cache rather than a live call. */
+  cached: boolean;
+}

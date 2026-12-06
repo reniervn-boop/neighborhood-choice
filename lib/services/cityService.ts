@@ -43,6 +43,7 @@ import type {
   CityNoticeKind,
   LoadSheddingProblem,
   LoadSheddingView,
+  NetworkStatusView,
 } from '@/lib/types/city';
 import { DATA_TIMEOUT_MS, withTimeout } from '@/lib/utils/async';
 
@@ -349,6 +350,28 @@ export async function fetchLoadShedding(): Promise<LoadSheddingView | null> {
     return data;
   } catch (err) {
     console.warn('[city] load-shedding fetch failed', err);
+    return null;
+  }
+}
+
+/**
+ * Fetch ISP network status through our own route, bounded by a timeout.
+ *
+ * Same contract as `fetchLoadShedding`: null means "we do not know", and the
+ * caller renders the honest unknown rather than a spinner.
+ */
+export async function fetchNetworkStatus(): Promise<NetworkStatusView | null> {
+  try {
+    const response = await withTimeout(
+      fetch('/api/city/network', { cache: 'no-store' }),
+      DATA_TIMEOUT_MS,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as NetworkStatusView;
+    if (data.status !== 'ok' && data.status !== 'problem') return null;
+    return data;
+  } catch (err) {
+    console.warn('[city] network status fetch failed', err);
     return null;
   }
 }

@@ -9,10 +9,11 @@
  *
  *   1. Load-shedding for this block
  *   2. What is off right now (committee notices)
- *   3. Who to phone, and how to reach them
- *   4. Bin day
- *   5. How to actually get this fixed
- *   6. Committee: find our block (only for committee members)
+ *   3. Internet — is it the provider, or is it the house
+ *   4. Who to phone, and how to reach them
+ *   5. Bin day
+ *   6. How to actually get this fixed
+ *   7. Committee: find our block (only for committee members)
  */
 
 import { useEffect } from 'react';
@@ -20,9 +21,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/useAuth';
 import AppHeader from '@/components/AppHeader';
-import { useCityNotices, useLoadShedding } from '@/lib/hooks/useCity';
+import {
+  useCityNotices,
+  useLoadShedding,
+  useNetworkStatus,
+  useNow,
+} from '@/lib/hooks/useCity';
 import { SUBURB } from '@/lib/data/cityConfig';
 import LoadSheddingPanel from '@/components/city/LoadSheddingPanel';
+import NetworkStatusPanel from '@/components/city/NetworkStatusPanel';
 import CityNoticeList from '@/components/city/CityNoticeList';
 import UtilityContacts from '@/components/city/UtilityContacts';
 import HowToGetItFixed from '@/components/city/HowToGetItFixed';
@@ -64,6 +71,9 @@ export default function CityPage() {
   const router = useRouter();
 
   const loadShedding = useLoadShedding();
+  const network = useNetworkStatus();
+  // One ticking clock for incident ages; a minute is plenty for "87 days".
+  const now = useNow(60_000);
   const { notices, loading: noticesLoading, error: noticesError } = useCityNotices({
     limitCount: 20,
   });
@@ -123,7 +133,21 @@ export default function CityPage() {
           />
         </section>
 
-        {/* ── 3. Who to phone ───────────────────────────────────────────── */}
+        {/* ── 3. Internet ───────────────────────────────────────────────── */}
+        <section>
+          <SectionHeading note="Is it the provider, or is it something in the house?">
+            Internet
+          </SectionHeading>
+          <NetworkStatusPanel
+            view={network.view}
+            loading={network.loading}
+            failed={network.failed}
+            onRefresh={() => void network.refresh()}
+            now={now}
+          />
+        </section>
+
+        {/* ── 4. Who to phone ───────────────────────────────────────────── */}
         <section>
           <SectionHeading note="Tap the green button to WhatsApp, the red one to call.">
             Who to phone
@@ -131,7 +155,7 @@ export default function CityPage() {
           <UtilityContacts />
         </section>
 
-        {/* ── 4. Bin day ────────────────────────────────────────────────── */}
+        {/* ── 5. Bin day ────────────────────────────────────────────────── */}
         <section>
           <SectionHeading>Refuse collection</SectionHeading>
           <RefuseCard />
@@ -145,7 +169,7 @@ export default function CityPage() {
           <HowToGetItFixed />
         </section>
 
-        {/* ── 6. Committee setup ────────────────────────────────────────── */}
+        {/* ── 7. Committee setup ────────────────────────────────────────── */}
         {isStaff && (
           <section>
             <SectionHeading note="Committee only — residents do not see this.">

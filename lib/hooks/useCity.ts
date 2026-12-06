@@ -3,11 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchLoadShedding,
+  fetchNetworkStatus,
   pickHeadlineNotice,
   sortNotices,
 } from '@/lib/services/cityService';
 import { subscribeCityNotices } from '@/lib/repositories/cityRepository';
-import type { CityNotice, LoadSheddingView } from '@/lib/types/city';
+import type {
+  CityNotice,
+  LoadSheddingView,
+  NetworkStatusView,
+} from '@/lib/types/city';
 import { loadingDeadline } from '@/lib/utils/async';
 
 /** How often to re-check load-shedding while the tab is open. */
@@ -99,6 +104,80 @@ export function useLoadShedding(): LoadSheddingState {
     // would tear the interval down and rebuild it each poll. The effect only
     // needs to run once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return { view, loading, failed, refresh: load };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ISP network status
+// ═══════════════════════════════════════════════════════════════════════════
+
+export interface NetworkStatusState {
+  view: NetworkStatusView | null;
+  loading: boolean;
+  failed: boolean;
+  refresh: () => Promise<void>;
+}
+
+/**
+ * ISP status for the City screen.
+ *
+ * Deliberately simpler than `useLoadShedding`: no visibility-change refetch
+ * and no polling. The route is CDN-cached for five minutes, so a poll would
+ * mostly re-read the same cached answer, and somebody whose internet is down
+ * is not watching this card update — they are following the steps under it.
+ * The refresh button covers the case where they want to look again.
+ */
+export function useNetworkStatus(): NetworkStatusState {
+  const [view, setView] = useState<NetworkStatusView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const next = await fetchNetworkStatus();
+      if (!mounted.current) return;
+      if (next) {
+        setView(next);
+        setFailed(false);
+      } else {
+        // Keep the last good view; only call it failed if we have nothing.
+        setFailed((prev) => (view === null ? true : prev));
+      }
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setLoading(false);
+    }
+  }, [view]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const cancelDeadline = loadingDeadline(() => {
+      if (mounted.current) {
+        setLoading(false);
+        setFailed(true);
+      }
+    });
+
+    void fetchNetworkStatus().then((next) => {
+      cancelDeadline();
+      if (!mounted.current) return;
+      if (next) setView(next);
+      else setFailed(true);
+      setLoading(false);
+    });
+
+    return () => {
+      mounted.current = false;
+      cancelDeadline();
+    };
+    // Runs once on mount. It deliberately does not call `load`, which closes
+    // over `view`; only the refresh button does.
   }, []);
 
   return { view, loading, failed, refresh: load };
