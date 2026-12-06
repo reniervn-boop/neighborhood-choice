@@ -12,14 +12,14 @@
  */
 
 import { NextResponse } from 'next/server';
-import { ESP_REPORTS, LOADSHEDDING } from '@/lib/data/cityConfig';
+import { LOADSHEDDING } from '@/lib/data/cityConfig';
 import type {
   CommunityReportsView,
   ReportBucket,
   ReportChat,
   ReportsHealth,
 } from '@/lib/types/city';
-import { fetchReports, lastKnownQuota } from '../espClient';
+import { fetchReports, lastKnownQuota, reportsTtlSeconds } from '../espClient';
 
 const CATEGORIES = ['water', 'electricity', 'internet'] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -64,6 +64,8 @@ function problemResponse(
     cached: false,
     quotaRemaining: lastKnownQuota(),
   };
+  // Deliberately 60s and not the reports TTL: a problem is worth re-checking
+  // soon, and none of these paths has spent a credit.
   return NextResponse.json(view, {
     headers: { 'Cache-Control': 'public, s-maxage=60' },
   });
@@ -122,9 +124,13 @@ export async function GET(request: Request) {
     quotaRemaining: lastKnownQuota(),
   };
 
+  const ttl = reportsTtlSeconds();
   return NextResponse.json(view, {
     headers: {
-      'Cache-Control': `public, s-maxage=${ESP_REPORTS.ttlSeconds}, stale-while-revalidate=${ESP_REPORTS.ttlSeconds * 2}`,
+      // Kept in step with the origin TTL deliberately: if the edge refreshed
+      // sooner than the in-process cache, every extra refresh would be a
+      // 2-credit ESP call for data the origin already had.
+      'Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}`,
     },
   });
 }

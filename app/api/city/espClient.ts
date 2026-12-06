@@ -120,6 +120,17 @@ export function scheduleTtlSeconds(): number {
   return ttlFromEnv('ESKOMSEPUSH_SCHEDULE_TTL_SECONDS', ESP_CACHE.scheduleSeconds);
 }
 
+/**
+ * The dial that matters most. `reports` costs **2 credits a call**, so at the
+ * default two-hour TTL it is 24 of the 50 daily credits on its own — about
+ * half the licence for one card. Raising this env var is the cheapest way to
+ * buy quota headroom back without touching code: 14400 (four hours) halves
+ * the line to 12 credits.
+ */
+export function reportsTtlSeconds(): number {
+  return ttlFromEnv('ESKOMSEPUSH_REPORTS_TTL_SECONDS', ESP_REPORTS.ttlSeconds);
+}
+
 // ─── Quota tracking ──────────────────────────────────────────────────────────
 
 /**
@@ -320,7 +331,7 @@ export function fetchReports(
   return espGet<EspReportsResponse>(
     'reports',
     { id: areaId, category },
-    ESP_REPORTS.ttlSeconds,
+    reportsTtlSeconds(),
   );
 }
 

@@ -26,7 +26,7 @@ import type {
   WaterNoticesView,
 } from '@/lib/types/city';
 import type { BlockTone } from './CityBlock';
-import { timeOf } from './cityFormat';
+import { dayTimeOf, timeOf } from './cityFormat';
 
 export interface BlockState {
   summary: string;
@@ -68,11 +68,19 @@ export function powerSummary(
 
   if (view.nextSlot) {
     // Tonight is a different kind of news from Thursday, and the difference is
-    // whether somebody needs to cook early.
-    const hoursAway = (view.nextSlot.start - Date.now()) / 3_600_000;
+    // whether somebody needs to cook early. But it is never *good* news:
+    // this branch used to return 'good' for anything over 12 hours out, which
+    // painted a green rail directly above the word "Off". Green is the only
+    // colour a resident reads without reading the sentence, so it has to mean
+    // "nothing is scheduled" and nothing else. A slot three days away is mild
+    // news, not no news, so it is amber too — over-warning by a few days is a
+    // far smaller error than a green light over a planned outage.
+    const sameDay = new Date(view.nextSlot.start).toDateString() === new Date().toDateString();
+    // Time alone ("Off 14:00–16:30") reads as today whether or not it is.
+    const start = sameDay ? timeOf(view.nextSlot.start) : dayTimeOf(view.nextSlot.start);
     return {
-      summary: `Off ${timeOf(view.nextSlot.start)}–${timeOf(view.nextSlot.end)}`,
-      tone: hoursAway <= 12 ? 'caution' : 'good',
+      summary: `Off ${start}–${timeOf(view.nextSlot.end)}`,
+      tone: 'caution',
     };
   }
 
@@ -92,11 +100,7 @@ export function noticesSummary(
     return { summary: 'Nothing reported by the committee', tone: 'good' };
   }
 
-  const worst = notices.some((n) => n.severity === 'critical')
-    ? 'critical'
-    : notices.some((n) => n.severity === 'warning')
-      ? 'warning'
-      : 'info';
+  const anyCritical = notices.some((n) => n.severity === 'critical');
 
   const count = `${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}`;
   // The newest title is more use than a count on its own — it is what people
@@ -105,7 +109,13 @@ export function noticesSummary(
 
   return {
     summary: notices.length === 1 ? newest.title : `${count} · ${newest.title}`,
-    tone: worst === 'critical' ? 'problem' : worst === 'warning' ? 'caution' : 'good',
+    // An `info` notice used to come back green, which put the row's own word
+    // "All clear" directly beside the title of a notice the committee had
+    // gone to the trouble of posting — and green already means "nothing
+    // reported" four lines up, so one colour was carrying two opposite
+    // meanings. `info` reads as "Good to know" elsewhere in the app, and
+    // "Heads up" is the closest honest row-level equivalent.
+    tone: anyCritical ? 'problem' : 'caution',
   };
 }
 

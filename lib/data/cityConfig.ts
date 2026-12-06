@@ -278,7 +278,14 @@ export const WATER_NOTICES = {
 export const ESP_REPORTS = {
   /** Categories to poll. Each one costs 2 credits per refresh. */
   categories: ['water'] as const,
-  /** Two hours. See the budget above before lowering this. */
+  /**
+   * Two hours. See the ESP_CACHE budget below before lowering this: at 2
+   * credits a call this one endpoint is 24 of the 50 daily credits.
+   *
+   * Override with `ESKOMSEPUSH_REPORTS_TTL_SECONDS` rather than editing here,
+   * so the licence can change without a deploy. Raising it to 14400 is the
+   * single cheapest way to buy quota headroom back.
+   */
   ttlSeconds: 7200,
   /**
    * ESP buckets reports per half hour. Anything older than this is history
