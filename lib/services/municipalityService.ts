@@ -1,5 +1,10 @@
 import { ReportCategory } from '@/lib/types';
-import { WARD, WARD_LABEL, WARD_COUNCILLOR_LABEL } from '@/lib/data/wardConfig';
+import {
+  WARD,
+  WARD_LABEL,
+  WARD_COUNCILLOR_LABEL,
+  wardCouncillorLine,
+} from '@/lib/data/wardConfig';
 
 // ─── Authority Definitions ────────────────────────────────────────────────────
 
@@ -188,6 +193,47 @@ export interface ReportSummary {
   createdAt: string | number | Date;
   reporterName?: string;
   reporterBlock?: string;
+
+  // ─── Added 2026-12-06 so the ESCALATION DETAILS block is filled in ────────
+  // That block has existed since the first version of this file with every
+  // field blank — Name:, Cell:, Ref:, Date & Time logged: — which meant the
+  // City received a form asking THEM to fill in details we already held.
+  /** The reporter's contact number, read from their profile. */
+  reporterCell?: string;
+  /** Ward the fault is in. Not always the reporter's own ward. */
+  wardNumber?: number;
+  /** Councillor for `wardNumber`, or null when none is on file. */
+  councillorName?: string | null;
+  /** The City's own reference once they give us one, e.g. CPWEB5331998. */
+  councilReference?: string;
+}
+
+/**
+ * The category in the words a council clerk uses, not the app's enum.
+ *
+ * "Water Main" is a database value; "No water / burst water main" is what the
+ * person reading the email is looking for. The enum is kept alongside it so a
+ * reference can still be matched back to the app.
+ */
+function categoryWords(category: ReportCategory): string {
+  switch (category) {
+    case 'Pothole':
+      return 'Pothole / road surface';
+    case 'Streetlight':
+      return 'Street light out';
+    case 'Water Main':
+      return 'No water / burst water main';
+    case 'Stormwater':
+      return 'Blocked storm drain / flooding';
+    case 'Traffic Light':
+      return 'Traffic signal out';
+    case 'Pavement':
+      return 'Pavement / kerb damage';
+    case 'Graffiti':
+      return 'Graffiti';
+    default:
+      return category;
+  }
 }
 
 export function formatEmailBody(report: ReportSummary, authority: Authority): string {
@@ -200,6 +246,18 @@ export function formatEmailBody(report: ReportSummary, authority: Authority): st
     minute: '2-digit',
   });
   const mapsUrl = `https://www.google.com/maps?q=${report.location.lat},${report.location.lng}`;
+
+  // The issue line is what a clerk reads first, so it leads with the category
+  // in plain words and only then the resident's own wording.
+  const issueLine = `${categoryWords(report.category)} — ${report.title}`;
+
+  // Never a placeholder. `councillorNameFor` returns null for a ward nobody
+  // has confirmed, and printing "Ward 97 Councillor" into an email to the
+  // City would be asserting a person who may not exist.
+  const councillorLine =
+    report.wardNumber === undefined
+      ? WARD_COUNCILLOR_LABEL
+      : wardCouncillorLine(report.wardNumber);
   const photosSection =
     report.photos && report.photos.length > 0
       ? `\nPhotos:\n${report.photos.map((url, i) => `  Photo ${i + 1}: ${url}`).join('\n')}`
@@ -226,17 +284,17 @@ Reported:     ${date}
 ${report.reporterBlock ? `Unit / Block: ${report.reporterBlock}` : ''}
 ${photosSection}
 
-Please action this fault and reply with a reference number using the format below.
+Please action this fault and reply with a reference number.
 
 ESCALATION DETAILS
 ─────────────────────────────────────────────────
-Name:
-Cell:
-Address:      ${report.location.address || ''}
-Ref:
-Ref Date & Time logged:
-Issue/Problem Statement: ${report.category} — ${report.title}
-Ward Councillor: ${WARD_COUNCILLOR}
+Name:         ${report.reporterName?.trim() || 'Not supplied'}
+Cell:         ${report.reporterCell?.trim() || 'Not supplied'}
+Address:      ${report.location.address || 'See GPS above'}
+Ref:          ${report.councilReference?.trim() || 'Awaiting your reference'}
+Date & Time logged: ${date}
+Issue:        ${issueLine}
+Ward Councillor: ${councillorLine}
 
 Kind regards,
 Neighbourhood Watch — ${WARD_LABEL} Community App
@@ -319,6 +377,7 @@ function preHtml(text: string): string {
 
 function reportLines(report: ReportSummary, reference?: string): string {
   const mapsUrl = `https://www.google.com/maps?q=${report.location.lat},${report.location.lng}`;
+
   return [
     `Category:     ${report.category}`,
     `Issue:        ${report.title}`,
@@ -378,6 +437,11 @@ export function formatEscalationEmail(
   context: { daysOpen: number; dueDays: number; reference?: string; chaseCount: number },
 ): OutgoingEmail {
   const subject = `[${WARD_LABEL}] Escalation: ${report.category} outstanding ${context.daysOpen} days — ${authority.shortName}`;
+  const issueLine = `${categoryWords(report.category)} — ${report.title}`;
+  const councillorLine =
+    report.wardNumber === undefined
+      ? WARD_COUNCILLOR_LABEL
+      : wardCouncillorLine(report.wardNumber);
 
   const text = `Dear ${WARD.councillor.name},
 
@@ -396,10 +460,13 @@ ${reportLines(report, context.reference)}
 
 ESCALATION DETAILS
 ─────────────────────────────────────────────────
-Address:      ${report.location.address || ''}
-Ref:          ${context.reference ?? ''}
-Issue/Problem Statement: ${report.category} — ${report.title}
-Ward Councillor: ${WARD_COUNCILLOR_LABEL}
+Name:         ${report.reporterName?.trim() || 'Not supplied'}
+Cell:         ${report.reporterCell?.trim() || 'Not supplied'}
+Address:      ${report.location.address || 'See GPS above'}
+Ref:          ${context.reference || report.councilReference?.trim() || 'None given by the City'}
+Date & Time logged: ${new Date(report.createdAt).toLocaleString('en-ZA')}
+Issue:        ${issueLine}
+Ward Councillor: ${councillorLine}
 
 The resident who logged it can see this escalation, and its date, in the app.
 

@@ -45,8 +45,10 @@ export const WARD: WardConfig = {
   wardNumber: 134,
   suburb: 'Sundowner Ext 7',
   councillor: {
-    // TODO(committee): confirm the current Ward 134 councillor details.
-    name: 'Ward 134 Councillor',
+    // Supplied by Renier on 2026-12-06. Contact details are still blank on
+    // purpose — a name the committee gave us is not a phone number we can
+    // assert, and a wrong number on a public page is worse than no number.
+    name: 'Moses Sadiki',
     party: '',
     phone: '',
     email: '',
@@ -70,7 +72,11 @@ export const WARD_COUNCILLOR_LABEL = `${WARD.councillor.name} — ${WARD_LABEL}`
 
 /** True once the councillor has a name the committee actually confirmed. */
 export function hasNamedCouncillor(): boolean {
-  return WARD.councillor.name.trim().length > 0 && WARD.councillor.name !== 'Ward 134 Councillor';
+  const name = WARD.councillor.name.trim();
+  // The old check compared against the literal placeholder 'Ward 134
+  // Councillor'. Keeping a generic-placeholder test rather than that one
+  // string means a future ward added with a blank name is also caught.
+  return name.length > 0 && !/^ward\s*\d*\s*councillor$/i.test(name);
 }
 
 /** True when the app can email the councillor by itself. */
@@ -96,4 +102,66 @@ export function wardConfigGaps(): string[] {
   if (!WARD.whatsAppGroupUrl?.trim()) gaps.push('the community WhatsApp group link');
   if (!WARD.publicContactEmail?.trim()) gaps.push('a contact address for the public Scoreboard page');
   return gaps;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Every ward a resident can log a fault against
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Why this exists: a fault is not always at the reporter's own house. A
+// resident drives past a pothole two suburbs over, or the Association logs on
+// behalf of someone in a neighbouring ward, and the escalation has to carry
+// THAT ward's councillor or it lands on the wrong desk.
+//
+// ⚠️ Nothing here is guessed. Ward 134 is below because Renier confirmed the
+// councillor's name. Other wards are deliberately absent rather than listed
+// with invented names: `OTHER_WARD` lets a resident type any ward number, and
+// the app then says plainly that it has no councillor on file for it instead
+// of inventing one. Add a ward here the moment the committee confirms it.
+
+export interface WardOption {
+  wardNumber: number;
+  /** Suburbs this ward covers, for the picker's subtitle. */
+  suburbs: string[];
+  councillor: WardConfig['councillor'];
+}
+
+export const WARDS: WardOption[] = [
+  {
+    wardNumber: WARD.wardNumber,
+    suburbs: [WARD.suburb, 'Sundowner', 'Honeydew'],
+    councillor: WARD.councillor,
+  },
+];
+
+/** The ward pre-selected on every form. */
+export const DEFAULT_WARD_NUMBER = WARD.wardNumber;
+
+/** Sentinel for "a ward we have not captured", so the picker still works. */
+export const OTHER_WARD = -1;
+
+export function wardByNumber(wardNumber: number): WardOption | null {
+  return WARDS.find((w) => w.wardNumber === wardNumber) ?? null;
+}
+
+/**
+ * The councillor to print on a ticket for a given ward.
+ *
+ * Returns null rather than a placeholder when the ward is unknown. Every
+ * caller must render that as "not on file" — writing "Ward 97 Councillor"
+ * into an email to the City would be asserting a person who may not exist.
+ */
+export function councillorNameFor(wardNumber: number): string | null {
+  const name = wardByNumber(wardNumber)?.councillor.name?.trim();
+  if (!name) return null;
+  return /^ward\s*\d*\s*councillor$/i.test(name) ? null : name;
+}
+
+/** "Ward 134 — Moses Sadiki", or "Ward 97 — councillor not on file". */
+export function wardCouncillorLine(wardNumber: number): string {
+  if (wardNumber === OTHER_WARD || Number.isNaN(wardNumber)) {
+    return 'Ward not specified — councillor not on file';
+  }
+  const name = councillorNameFor(wardNumber);
+  return `Ward ${wardNumber} — ${name ?? 'councillor not on file'}`;
 }

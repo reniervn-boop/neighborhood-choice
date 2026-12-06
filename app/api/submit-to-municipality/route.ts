@@ -8,6 +8,7 @@ import {
   ReportSummary,
 } from '@/lib/services/municipalityService';
 import { ReportCategory } from '@/lib/types';
+import { DEFAULT_WARD_NUMBER, councillorNameFor } from '@/lib/data/wardConfig';
 import { bearerToken, verifyRequest } from '@/lib/server/verifyIdToken';
 import {
   restCreateDoc,
@@ -48,6 +49,51 @@ function getResend(): Resend {
 }
 
 const STAFF_ROLES = ['committee', 'admin', 'super_admin'];
+
+/**
+ * Who gets a copy of every ticket, so the Association has its own record.
+ *
+ * Comma-separated, because the committee needs more than one: it used to take
+ * a single address and silently dropped the rest. These live in the
+ * environment and NOT in this file on purpose — this repository is public,
+ * and committee members' personal addresses are not ours to publish.
+ */
+function copyRecipients(): string[] {
+  return (process.env.RESEND_CC_EMAIL ?? '')
+    .split(',')
+    .map((address) => address.trim())
+    .filter((address) => address.includes('@'));
+}
+
+/**
+ * The reporter's own name, cell and ward, read from their profile.
+ *
+ * Not from the request: the caller is a committee member sending on somebody
+ * else's behalf, so the details have to come from the resident's own record
+ * or they are just the sender's. Returns blanks rather than throwing — a
+ * ticket with "Not supplied" against a cell number is still a usable ticket,
+ * and refusing to send one because a profile is thin would help nobody.
+ */
+async function reporterDetails(
+  userId: string,
+): Promise<{ name: string; cell: string; wardNumber?: number }> {
+  if (!userId) return { name: '', cell: '' };
+  try {
+    const doc = await restGetDoc(`users/${userId}`);
+    const d = doc.data ?? {};
+    const first = asString(d.firstName);
+    const last = asString(d.lastName);
+    const ward = asNumber(d.wardNumber);
+    return {
+      name: asString(d.displayName) || `${first} ${last}`.trim(),
+      cell: asString(d.cell) || asString(d.phone),
+      wardNumber: ward ?? undefined,
+    };
+  } catch (err) {
+    console.warn('[submit-to-municipality] could not read reporter profile:', err);
+    return { name: '', cell: '' };
+  }
+}
 
 /** Sends allowed per user per window. */
 const RATE_LIMIT = 10;
@@ -220,16 +266,31 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Fill the ESCALATION DETAILS block from records we already hold, rather
+  // than mailing the City a form with every field blank.
+  const reporter = await reporterDetails(asString(stored.data.userId));
+  const wardNumber =
+    asNumber(stored.data.wardNumber) ?? reporter.wardNumber ?? DEFAULT_WARD_NUMBER;
+  const summary: ReportSummary = {
+    ...parsed.summary,
+    reporterName: parsed.summary.reporterName || reporter.name,
+    reporterCell: reporter.cell,
+    wardNumber,
+    councillorName: councillorNameFor(wardNumber),
+    councilReference: asString(stored.data.councilReference),
+  };
+
+  const ccList = copyRecipients();
   const fromEmail = process.env.RESEND_FROM_EMAIL ?? 'reports@resend.dev';
-  const subject = formatEmailSubject(parsed.summary);
-  const bodyText = formatEmailBody(parsed.summary, authority);
-  const bodyHtml = formatEmailHtml(parsed.summary, authority);
+  const subject = formatEmailSubject(summary);
+  const bodyText = formatEmailBody(summary, authority);
+  const bodyHtml = formatEmailHtml(summary, authority);
 
   try {
     const { data, error } = await getResend().emails.send({
       from: fromEmail,
       to: [authority.email],
-      ...(process.env.RESEND_CC_EMAIL ? { cc: [process.env.RESEND_CC_EMAIL] } : {}),
+      ...(ccList.length > 0 ? { cc: ccList } : {}),
       subject,
       text: bodyText,
       html: bodyHtml,
