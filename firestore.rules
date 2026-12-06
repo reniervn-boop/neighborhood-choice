@@ -1143,5 +1143,37 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
     }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // Outage history — six months of the ward WhatsApp groups, analysed
+    // ═══════════════════════════════════════════════════════════════════════════
+    //
+    // Seeded from an export of the Ward 134 councillor group and the Sundowner
+    // X7 community chat. Written once by a maintainer script running as a
+    // super_admin; never written by the app.
+    //
+    // THE SPLIT THAT MATTERS: residents' phone numbers are NOT in these two
+    // collections. They live in `outageContacts`, below, which only a
+    // super_admin may read. Firestore rules gate documents, not fields — so a
+    // phone number kept on the same document as the public record would be
+    // readable by every resident no matter what the UI chose to render. The
+    // separation is the control; hiding the field in React is decoration.
+    match /outageIncidents/{incidentId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /outageEscalations/{escalationId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    // Residents' names and cell numbers, as they posted them in the group.
+    // super_admin only, by the association's own decision. Deliberately NOT
+    // isCommittee(): that is the whole committee, which is wider than the
+    // chairs this was agreed for.
+    match /outageContacts/{escalationId} {
+      allow read, write: if isSuperAdmin();
+    }
   }
 }

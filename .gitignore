@@ -42,3 +42,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Residents' personal data analysed from the ward WhatsApp exports: names,
+# addresses and cell numbers of real people. THIS REPOSITORY IS PUBLIC. These
+# files are seeded to Firestore by scripts/seed-outage-history.mjs and must
+# never be committed, not even the "public" half — auth-gated in the app is a
+# very different thing from readable by anyone on GitHub.
+data-private/

@@ -194,6 +194,18 @@ export default function CityPage() {
             />
           </CityBlock>
 
+          {/* ── History: the same groups, counted ───────────────────────── */}
+          <Link
+            href="/city/history"
+            className="block rounded-card border border-hairline shadow-card px-3.5 py-3 bg-white active:scale-[0.99] transition-transform"
+          >
+            <p className="font-extrabold text-gray-900 text-sm">What&apos;s been happening</p>
+            <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
+              Six months of the ward WhatsApp groups, counted — which service fails most, which
+              streets, and what the City actually fixed.
+            </p>
+          </Link>
+
           {/* ── 5. Roads ───────────────────────────────────────────────── */}
           <CityBlock
             title="Roads"
