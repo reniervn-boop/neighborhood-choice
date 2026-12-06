@@ -22,7 +22,33 @@ const creepster = Creepster({
   weight: "400", // Creepster is a single-weight display font for Halloween
 });
 
+/**
+ * The origin every relative URL in metadata resolves against.
+ *
+ * Without this Next falls back to `http://localhost:3000` and says so at build
+ * time. That is not cosmetic: the Scoreboard's Open Graph image is a relative
+ * path unless NEXT_PUBLIC_SITE_URL is set, so every WhatsApp share of the
+ * Scoreboard would have carried a card pointing at localhost — a dead image on
+ * the one page whose whole job is to travel.
+ *
+ * Order matters. NEXT_PUBLIC_SITE_URL wins because it is the only value that
+ * can name a custom domain. VERCEL_PROJECT_PRODUCTION_URL is injected by Vercel
+ * and always names the production deployment (not the per-commit preview URL),
+ * so a share card from a preview build still points at the real site rather
+ * than at a build nobody else can reach.
+ */
+function resolveMetadataBase(): URL {
+  const explicit = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (explicit) return new URL(explicit);
+
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercel) return new URL(`https://${vercel}`);
+
+  return new URL('http://localhost:3000');
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: "SX7RA — Sundowner Ext. 7",
   description: "Sundowner Ext. 7 Residents Association — suburb reporting, noticeboard and community app",
   applicationName: "SX7RA",
