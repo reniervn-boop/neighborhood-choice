@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import AppHeader from '@/components/AppHeader';
+import TrackerCharts from '@/components/city/TrackerCharts';
 import LoadingScreen from '@/components/LoadingScreen';
 import { useAuth } from '@/lib/hooks/useAuth';
 import {
@@ -138,29 +139,16 @@ export default function OutageHistoryPage() {
   if (authLoading || loading) return <LoadingScreen message="Counting six months of chat…" />;
   if (!user) return null;
 
-  if (error) {
-    return (
-      <div className="min-h-dvh" style={{ backgroundColor: 'var(--background)' }}>
-        <AppHeader title="What's been happening" showBack backHref="/city" />
-        <div className="px-4 py-10 text-center">
-          <p className="text-sm text-gray-600">{error}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-dvh pb-24 lg:pb-8" style={{ backgroundColor: 'var(--background)' }}>
       <AppHeader title="What's been happening" showBack backHref="/city" />
 
       <div className="px-4 py-4 space-y-3">
-        <p className="text-xs text-gray-500 leading-relaxed">
-          Six months of the Ward&nbsp;134 councillor group and the Sundowner X7 community chat,
-          counted. An <strong>incident</strong> is one problem, not one message — several
-          neighbours reporting the same outage within twelve hours count once.
-        </p>
-
-        {/* ── Headline ─────────────────────────────────────────────────── */}
+        {/* ── Headline ─────────────────────────────────────────────────
+            Chat-derived, so it is hidden entirely when that data has not
+            been seeded. A row of zeros reads as "nothing happened", which is
+            the opposite of "we have not loaded it". */}
+        {!error && (
         <div className="grid grid-cols-4 gap-2">
           {[
             { n: totals.total, label: 'Incidents', tone: '#111827' },
@@ -176,10 +164,46 @@ export default function OutageHistoryPage() {
             </div>
           ))}
         </div>
+        )}
+        {!error && (
         <p className="text-[11px] text-gray-400 leading-relaxed">
           &ldquo;No outcome&rdquo; is the honest answer for {totals.unknown} of them: the thread
           simply stopped. Nobody said it was fixed and nobody said it wasn&apos;t.
         </p>
+        )}
+
+        {/* ── The logbook ──────────────────────────────────────────────
+            Placed FIRST because it is the better evidence: the committee's
+            own spreadsheet, with real clock times, against the chat analysis
+            below which can only ever say when people complained. */}
+        <div className="pt-1">
+          <h2 className="font-extrabold text-gray-900 text-sm mb-1">The logbook, 2022&ndash;2026</h2>
+          <p className="text-xs text-gray-500 mb-3 leading-relaxed">
+            The association&apos;s own outage tracker. Real start and restore times, written down
+            at the time &mdash; the strongest evidence on this page.
+          </p>
+          <TrackerCharts />
+        </div>
+
+        {error ? (
+          <div className="pt-3">
+            <h2 className="font-extrabold text-gray-900 text-sm mb-1">From the WhatsApp groups</h2>
+            <p className="text-xs text-gray-500 leading-relaxed">
+              Not loaded yet. The chat analysis lives in Firestore and has to be seeded once with{' '}
+              <code className="text-[11px]">scripts/seed-outage-history.mjs</code>. The logbook
+              above does not depend on it and is complete.
+            </p>
+          </div>
+        ) : (
+         <>
+        <div className="pt-3">
+          <h2 className="font-extrabold text-gray-900 text-sm mb-1">From the WhatsApp groups</h2>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            Six months of chat, counted. Weaker evidence than the logbook above &mdash; it records
+            what people said, not what the meters did &mdash; but it covers streets, refuse,
+            safety and the City&apos;s reference numbers, which the logbook does not.
+          </p>
+        </div>
 
         {/* ── Service management ───────────────────────────────────────── */}
         <Section
@@ -401,11 +425,16 @@ export default function OutageHistoryPage() {
           )}
         </Section>
 
+         </>
+        )}
+
+        {!error && (
         <p className="text-[11px] text-gray-400 leading-relaxed">
           Source: WhatsApp exports of the Ward 134 councillor group and the Sundowner X7 community
           chat, 6 June – 6 December 2026. Categories were matched on wording, so a message that
           never used a recognisable word is not counted. This undercounts; it does not invent.
         </p>
+        )}
       </div>
     </div>
   );
