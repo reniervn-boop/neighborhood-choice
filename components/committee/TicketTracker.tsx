@@ -349,13 +349,24 @@ export default function TicketTracker() {
                 <div className="mt-2 text-xs text-gray-500 space-y-0.5">
                   <p>Logged {ageLabel(r.createdAt)}</p>
                   {sentAt ? (
-                    <p>
-                      Sent to{' '}
-                      <strong className="text-gray-700">
-                        {r.sentToAgencyName ?? 'an agency we did not record'}
-                      </strong>{' '}
-                      {ageLabel(sentAt)}
-                    </p>
+                    <>
+                      <p>
+                        Sent to{' '}
+                        <strong className="text-gray-700">
+                          {r.sentToAgencyName ?? 'an agency we did not record'}
+                        </strong>{' '}
+                        {ageLabel(sentAt)}
+                      </p>
+                      {/* Explicit false only. Older reports have no value at
+                          all, and "we never recorded it" must not be shown as
+                          "it failed". */}
+                      {r.deliveryConfirmed === false && (
+                        <p className="font-semibold" style={{ color: '#DC2626' }}>
+                          Never actually delivered — sent from an unverified address.
+                          Phone it through; chasing a reference will not help.
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <p>Not sent to anybody yet</p>
                   )}

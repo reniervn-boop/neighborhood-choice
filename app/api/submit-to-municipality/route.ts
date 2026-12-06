@@ -282,6 +282,32 @@ export async function POST(request: NextRequest) {
 
   const ccList = copyRecipients();
   const fromEmail = process.env.RESEND_FROM_EMAIL ?? 'reports@resend.dev';
+
+  // `@resend.dev` is Resend's sandbox sender. It is not a dead address — it is
+  // worse than one. Resend ACCEPTS the send, returns a message id, and then
+  // delivers only to the Resend account owner. Every other recipient, City
+  // Power included, is dropped without a bounce.
+  //
+  // So on a deployment with no verified domain the old code took a 200 from
+  // Resend as proof, set the report to `submitted_to_jra`, and told the
+  // resident "Sent to City Power. We are waiting for their reference number."
+  // None of that had happened. It was the only place in this app that told a
+  // resident something untrue, and it would have gone unnoticed precisely
+  // because it looked like success.
+  //
+  // We still send — on a test deployment it reaches the owner, which is useful
+  // — but nothing downstream is allowed to claim delivery we cannot stand
+  // behind. Set RESEND_FROM_EMAIL to an address on a domain verified in Resend
+  // and this whole branch goes away.
+  const senderUnverified = /@resend\.dev$/i.test(fromEmail);
+  if (senderUnverified) {
+    console.warn(
+      '[submit-to-municipality] RESEND_FROM_EMAIL is unset, so this ticket is ' +
+        `being sent from the sandbox address ${fromEmail}. Resend will accept it ` +
+        `and deliver it ONLY to the Resend account owner — ${authority.name} will ` +
+        'not receive it. Verify a domain in Resend and set RESEND_FROM_EMAIL.',
+    );
+  }
   const subject = formatEmailSubject(summary);
   const bodyText = formatEmailBody(summary, authority);
   const bodyHtml = formatEmailHtml(summary, authority);
@@ -309,10 +335,16 @@ export async function POST(request: NextRequest) {
     // the security rules are the same ones the app runs under. None of them may
     // fail the send — the email has already gone out.
     const sentAt = Date.now();
-    const timelineNote = `Sent to ${authority.name} on ${new Date(sentAt).toLocaleDateString(
-      'en-ZA',
-      { day: 'numeric', month: 'long', year: 'numeric' },
-    )}. We are waiting for their reference number.`;
+    const sentOn = new Date(sentAt).toLocaleDateString('en-ZA', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const timelineNote = senderUnverified
+      ? `We tried to send this to ${authority.name} on ${sentOn}, but the ` +
+        'Association\u2019s email sender is not verified yet, so we cannot confirm ' +
+        'it reached them. The committee has been told and will phone it through.'
+      : `Sent to ${authority.name} on ${sentOn}. We are waiting for their reference number.`;
 
     await restPatchDoc(
       `reports/${reportId}`,
@@ -329,6 +361,10 @@ export async function POST(request: NextRequest) {
         // name is what a chase list shows without a lookup table.
         sentToAgencyId: authority.id,
         sentToAgencyName: authority.shortName,
+        // True only when we can actually stand behind delivery. The chase list
+        // reads this to separate "they are ignoring us" from "it never left
+        // the building", which are two different phone calls.
+        deliveryConfirmed: !senderUnverified,
         ...(data?.id ? { lastAgencyEmailId: data.id } : {}),
       },
       idToken,
@@ -352,8 +388,12 @@ export async function POST(request: NextRequest) {
         'notificationQueue',
         {
           uid: reporterId,
-          title: `Your report went to ${authority.shortName}`,
-          body: 'We are waiting for their reference number.',
+          title: senderUnverified
+            ? `We could not confirm ${authority.shortName} got your report`
+            : `Your report went to ${authority.shortName}`,
+          body: senderUnverified
+            ? 'The committee will phone it through. Tap to see the details.'
+            : 'We are waiting for their reference number.',
           url: `/reports/${reportId}`,
           status: 'queued',
           attempts: 0,
@@ -365,6 +405,16 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      // Not the same question as "did Resend accept it?". The committee screen
+      // needs to know whether anybody can rely on this having arrived.
+      deliveryConfirmed: !senderUnverified,
+      ...(senderUnverified
+        ? {
+            warning:
+              'Sent from an unverified sandbox address, so only the Resend account ' +
+              'owner received it. Set RESEND_FROM_EMAIL to a verified domain.',
+          }
+        : {}),
       emailId: data?.id,
       reportId,
       authority: authority.id,

@@ -83,6 +83,13 @@ export interface ReportLifecycleFields {
   sentToAgencyId?: string;
   /** The same agency's short name, so a list can name it without a lookup. */
   sentToAgencyName?: string;
+  /**
+   * Whether the send can be relied on. False when the app mailed the agency
+   * from an unverified sandbox address, which Resend accepts and then drops.
+   * Absent on reports sent before this was recorded — treat absent as unknown,
+   * not as false.
+   */
+  deliveryConfirmed?: boolean;
   /** Resend's id for that email, so a bounce can be traced. */
   lastAgencyEmailId?: string;
   /** Set when a "fixed" mark was undone, so the timeline can say so. */
