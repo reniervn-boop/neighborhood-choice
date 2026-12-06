@@ -87,6 +87,8 @@ export default function OutageHistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [catFilter, setCatFilter] = useState<string | null>(null);
 
+  const uid = user?.uid;
+
   useEffect(() => {
     if (!authLoading && !user) router.replace('/auth/login');
   }, [authLoading, user, router]);
@@ -101,10 +103,9 @@ export default function OutageHistoryPage() {
     // sitting right there. The console said "Missing or insufficient
     // permissions" and the screen said the opposite, which is the worst kind
     // of wrong: a real failure wearing an explanation that fits.
-    if (authLoading || !user) return;
+    if (authLoading || !uid) return;
 
     let alive = true;
-    setLoading(true);
     (async () => {
       try {
         const [inc, esc] = await Promise.all([fetchIncidents(), fetchEscalations()]);
@@ -123,7 +124,14 @@ export default function OutageHistoryPage() {
     return () => {
       alive = false;
     };
-  }, [authLoading, user, isSuperAdmin]);
+    // Depend on the UID, never on the `user` object.
+    //
+    // useAuth hands back a fresh object on every render, so `user` in this
+    // list re-ran the effect on every render, and the setLoading(true) it used
+    // to start with re-rendered the page — a loop that never settled, which
+    // the UI showed as a skeleton and then "This is taking longer than usual".
+    // The uid is a string and changes only when the signed-in person does.
+  }, [authLoading, uid, isSuperAdmin]);
 
   const stats = useMemo(() => byCategory(incidents), [incidents]);
   const shown = useMemo(
