@@ -148,6 +148,49 @@ await expect('a signed-out visitor reads the public Scoreboard figures',
 await expect('a resident rewrites the public Scoreboard figures',
   () => setDoc(doc(A.db, 'publicStats', 'scoreboard'), { totalReports: 9999 }), false);
 
+// ── AGM votes: a voter can read their own, and only their own ─────────────
+//
+// These exist because the `read: if isCommittee()` rule did not merely hide a
+// badge — it broke voting outright. hasVoted() does a getDoc, which threw
+// permission-denied for every resident, and the vote page awaited it with no
+// catch, so the button stuck and no vote was ever cast.
+// The vote rules consult the AGM's own voting window via get(), so the AGM
+// document has to exist or every create fails with a null-dereference rather
+// than a clean deny. Residents cannot create one, so it is seeded through the
+// emulator's REST API, which bypasses rules for the `owner` token.
+const agmId = `agm_${Date.now()}`;
+const nowMs = Date.now();
+const seedRes = await fetch(
+  `http://127.0.0.1:8080/v1/projects/${cfg.projectId}/databases/(default)/documents/agmWindows?documentId=${agmId}`,
+  {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        status: { stringValue: 'voting_open' },
+        votingOpenAt: { integerValue: String(nowMs - 3_600_000) },
+        votingCloseAt: { integerValue: String(nowMs + 3_600_000) },
+      },
+    }),
+  },
+);
+if (!seedRes.ok) {
+  throw new Error(`could not seed agmWindows/${agmId}: ${seedRes.status}`);
+}
+
+const voteId = `${agmId}_Chairperson_${uidA}hash`;
+await expect('resident casts a vote with castBy set to themselves',
+  () => setDoc(doc(A.db, 'votes', voteId), { agmId, position: 'Chairperson',
+    addressHash: `${uidA}hash`, nomineeId: 'nom1', castAt: Date.now(), castBy: uidA }), true);
+await expect('the voter reads back their own vote (hasVoted)',
+  () => getDoc(doc(A.db, 'votes', voteId)), true);
+await expect('a neighbour reads that vote, knowing the document id',
+  () => getDoc(doc(B.db, 'votes', voteId)), false);
+await expect('a signed-out visitor reads a vote',
+  () => getDoc(doc(anon.db, 'votes', voteId)), false);
+await expect('a neighbour overwrites that vote',
+  () => updateDoc(doc(B.db, 'votes', voteId), { nomineeId: 'nom2' }), false);
+
 await signOut(A.auth); await signOut(B.auth);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

@@ -106,31 +106,56 @@ export default function VotePage() {
     if (!user.physicalAddress) return;
     setSubmitting(position);
 
-    const alreadyVoted = await checkHasVoted(agm.id, position, user.physicalAddress);
-    if (alreadyVoted) {
-      toast('You have already voted for this position from your address.');
+    // try/finally around the whole thing, and a caught pre-check.
+    //
+    // This function used to await checkHasVoted() bare, one line after
+    // setSubmitting(position). The security rules only let the committee read
+    // the `votes` collection, so for an ordinary resident that await rejected
+    // with permission-denied — the rest of the function never ran, including
+    // setSubmitting(null). The button sat spinning and the vote was never
+    // cast, for every resident, every time.
+    //
+    // The rule now lets a voter read their own vote, which is the real fix.
+    // This is the belt: a pre-check is a convenience, and a convenience that
+    // cannot be computed must never stop somebody voting. Firestore still
+    // enforces one vote per address per position by document ID, so the worst
+    // case when this check is skipped is a duplicate submit that upserts.
+    try {
+      let alreadyVoted = false;
+      try {
+        alreadyVoted = await checkHasVoted(agm.id, position, user.physicalAddress);
+      } catch (err) {
+        console.warn('[agm/vote] could not check for an existing vote; continuing', err);
+      }
+
+      if (alreadyVoted) {
+        toast('You have already voted for this position from your address.');
+        setVotedPositions((prev) => new Set([...prev, position]));
+        return;
+      }
+
+      const result = await submitVote({
+        agmId: agm.id,
+        position,
+        nomineeId,
+        physicalAddress: user.physicalAddress,
+      });
+
+      if ('error' in result) {
+        toast.error(result.error);
+        return;
+      }
+
+      toast.success(`Vote cast for ${position}!`);
       setVotedPositions((prev) => new Set([...prev, position]));
+      refresh();
+    } catch (err) {
+      console.error('[agm/vote] vote failed', err);
+      toast.error('Could not record your vote. Please try again.');
+    } finally {
+      // The one line that has to run no matter what happened above.
       setSubmitting(null);
-      return;
     }
-
-    const result = await submitVote({
-      agmId: agm.id,
-      position,
-      nomineeId,
-      physicalAddress: user.physicalAddress,
-    });
-
-    setSubmitting(null);
-
-    if ('error' in result) {
-      toast.error(result.error);
-      return;
-    }
-
-    toast.success(`Vote cast for ${position}!`);
-    setVotedPositions((prev) => new Set([...prev, position]));
-    refresh();
   };
 
   return (

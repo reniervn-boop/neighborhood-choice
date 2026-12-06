@@ -544,13 +544,30 @@ service cloud.firestore {
      * Now: a vote may only be cast or changed while that AGM's voting window
      * is genuinely open, and only by the person who cast it.
      *
-     * `castBy` is how ownership is established. lib/repositories/voteRepository.ts
-     * does not write it yet (see HANDOFF-A1.md — it is a one-line change that
-     * nobody in this round owned). Until it does, a vote can still be cast but
-     * cannot be changed afterwards, which fails closed rather than open.
+     * `castBy` is how ownership is established, and
+     * lib/repositories/voteRepository.ts does write it — an older version of
+     * this comment said it did not, which was true when it was written and
+     * stopped being true before anyone updated it.
+     *
+     * ── Why a resident can read their own vote (2026-12-06) ─────────────────
+     * `read` used to be `isCommittee()` alone, which broke voting outright
+     * rather than merely hiding a badge. `hasVoted()` does a getDoc on
+     * `{agmId}_{position}_{addressHash}`; for a resident that throws
+     * permission-denied, and app/agm/vote/page.tsx awaited it with no catch
+     * directly after setSubmitting(position) — so the button stuck on
+     * submitting forever and the vote was never cast. Every resident, every
+     * time.
+     *
+     * Letting a voter read their own vote is safe and is NOT a secrecy loss:
+     *  - it is a single-doc get, so `resource.data` is available to evaluate;
+     *  - the predicate is ownership, so a neighbour's vote is still refused
+     *    even though the document ID is guessable from their address;
+     *  - a refused read is indistinguishable from a missing one, so this
+     *    leaks no information about who has or has not voted.
      */
     match /votes/{voteId} {
-      allow read: if isCommittee();
+      allow read: if isCommittee()
+        || (isSignedIn() && resource.data.get('castBy', '') == request.auth.uid);
 
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(
