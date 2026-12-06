@@ -92,7 +92,19 @@ export default function OutageHistoryPage() {
   }, [authLoading, user, router]);
 
   useEffect(() => {
+    // Wait for auth before touching Firestore.
+    //
+    // This used to fire on mount. useAuth has not resolved a user that early,
+    // so the request went out unauthenticated, the rules correctly refused it
+    // (`allow read: if isSignedIn()`), and the page settled into its "not
+    // seeded yet" state — for a signed-in resident looking at data that was
+    // sitting right there. The console said "Missing or insufficient
+    // permissions" and the screen said the opposite, which is the worst kind
+    // of wrong: a real failure wearing an explanation that fits.
+    if (authLoading || !user) return;
+
     let alive = true;
+    setLoading(true);
     (async () => {
       try {
         const [inc, esc] = await Promise.all([fetchIncidents(), fetchEscalations()]);
@@ -111,7 +123,7 @@ export default function OutageHistoryPage() {
     return () => {
       alive = false;
     };
-  }, [isSuperAdmin]);
+  }, [authLoading, user, isSuperAdmin]);
 
   const stats = useMemo(() => byCategory(incidents), [incidents]);
   const shown = useMemo(
