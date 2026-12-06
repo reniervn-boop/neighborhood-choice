@@ -32,10 +32,12 @@ import {
   useWaterStatus,
 } from '@/lib/hooks/useCity';
 import { SUBURB } from '@/lib/data/cityConfig';
+import { channelsFor } from '@/lib/data/whatsappChannels';
 import LoadSheddingPanel from '@/components/city/LoadSheddingPanel';
 import NetworkStatusPanel from '@/components/city/NetworkStatusPanel';
 import WaterStatusPanel from '@/components/city/WaterStatusPanel';
 import RoadClosurePanel from '@/components/city/RoadClosurePanel';
+import ChannelFollowCard from '@/components/city/ChannelFollowCard';
 import CityNoticeList from '@/components/city/CityNoticeList';
 import UtilityContacts from '@/components/city/UtilityContacts';
 import HowToGetItFixed from '@/components/city/HowToGetItFixed';
@@ -138,6 +140,18 @@ export default function CityPage() {
                 Report a fault
               </Link>
             }
+          />
+          {/*
+            The honest footnote to the committee's own notices: City Power's
+            Randburg channel is faster than this app will ever be, and 36 000
+            people already read it. Sending residents there costs this project
+            nothing and is the single most useful thing on the screen during a
+            real outage.
+          */}
+          <ChannelFollowCard
+            className="mt-3"
+            channels={channelsFor('power')}
+            heading="Faster than anything here"
           />
         </section>
 

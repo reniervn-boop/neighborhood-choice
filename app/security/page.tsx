@@ -8,6 +8,8 @@ import AppHeader from '@/components/AppHeader';
 import LoadingScreen from '@/components/LoadingScreen';
 import { SECURITY_PROVIDERS, SELECTION_REPORT_URL } from '@/lib/data/securityConfig';
 import { createServiceRequest } from '@/lib/services/requestService';
+import ChannelFollowCard from '@/components/city/ChannelFollowCard';
+import { channelsFor } from '@/lib/data/whatsappChannels';
 
 export default function SecurityPage() {
   const router = useRouter();
@@ -75,6 +77,26 @@ export default function SecurityPage() {
             </div>
           </section>
         )}
+
+        {/*
+          Crime warnings, from the people who issue them.
+
+          The app cannot read a WhatsApp channel — nobody can without being
+          signed into WhatsApp. What it can do is stop being the only place a
+          resident thinks to look: the Honeydew CPF channel covers this whole
+          policing precinct and reaches 9 900 people faster than any committee
+          post will. Following it is one tap and does not expose the follower's
+          number to the admin or to other followers.
+        */}
+        <section>
+          <h2 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
+            Crime warnings for this precinct
+          </h2>
+          <ChannelFollowCard
+            channels={channelsFor('security')}
+            heading="Straight from the CPF"
+          />
+        </section>
 
         {/* Selection report */}
         <section>
