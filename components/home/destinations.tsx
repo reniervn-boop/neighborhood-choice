@@ -18,9 +18,9 @@
 
 import type { ReactNode } from 'react';
 import {
+  AlertTriangleIcon,
   BallotIcon,
   BellIcon,
-  BoltIcon,
   WifiIcon,
   BookIcon,
   ChartIcon,
@@ -100,9 +100,10 @@ export const GROUP_LABELS: Record<DestinationGroup, string> = {
  *               other, and the thing the app was actually missing. Opened more
  *               than any other screen once it has anything in it.
  *   Report      the raised centre action. The app's purpose.
- *   Power       /city — load-shedding for this block. Checked two or three
- *               times a day in Johannesburg; nothing else in the app is a
- *               daily habit in the same way.
+ *   Outages     /city — power, water, fibre and roads for this block. Checked
+ *               two or three times a day in Johannesburg; nothing else in the
+ *               app is a daily habit in the same way. Called "Power" until the
+ *               screen grew past load-shedding.
  *   More        everything else, in a sheet. Not a dumping ground: it is
  *               grouped and labelled, and it is the only bar slot that can
  *               absorb a new route without another argument like this one.
@@ -163,7 +164,11 @@ export const TABS: Tab[] = [
   { href: '/', label: 'Home', Icon: HomeIcon },
   { href: '/feed', label: 'Neighbours', Icon: ChatIcon },
   { href: '/report', label: 'Report', Icon: PlusIcon, raised: true },
-  { href: '/city', label: 'Power', Icon: BoltIcon },
+  // Was 'Power' with a bolt, which was accurate when /city was a single
+  // load-shedding card. That screen now carries water, fibre, roads, refuse
+  // and who-to-phone as well, and a resident whose water is off has no reason
+  // to tap a lightning bolt. The label names the reason people open it.
+  { href: '/city', label: 'Outages', Icon: AlertTriangleIcon },
 ];
 
 export const DESTINATIONS: Destination[] = [
@@ -217,15 +222,18 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     href: '/city',
-    label: 'Power and water',
-    sub: 'Load-shedding for your block, outages, who to phone',
-    Icon: BoltIcon,
+    label: 'Power, water and fibre',
+    sub: 'Load-shedding, outages, road closures and who to phone',
+    Icon: AlertTriangleIcon,
     group: 'neighbourhood',
     newThisRound: true,
   },
   {
     href: '/network',
-    label: 'Known outages',
+    // Was 'Known outages', which collided with the Outages tab the moment
+    // /city was renamed — two rows called outages going to different screens.
+    // This one is the providers' own status pages, so it says so.
+    label: 'Provider status',
     sub: 'Internet, fibre and the services apps run on',
     Icon: WifiIcon,
     group: 'neighbourhood',

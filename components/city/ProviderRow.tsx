@@ -70,14 +70,22 @@ export default function ProviderRow({
               className="font-bold flex-shrink-0"
               style={{ color: healthColour(health), fontSize: 'var(--text-2xs)' }}
             >
-              {provider.failed ? 'Unreadable' : healthLabel(health)}
+              {/* "Unreadable" described our side of the problem and left a
+                  resident to guess whether the network was down. */}
+              {provider.failed ? 'Can’t check' : healthLabel(health)}
             </span>
           </span>
           <span
             className="block mt-0.5 leading-snug"
             style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2xs)' }}
           >
-            {provider.summaryText ?? provider.covers}
+            {/* On a failure the line used to carry `covers` — a description of
+                what this provider looks after — directly under a grey dot,
+                which reads as "this is the thing that is broken". Say what
+                actually happened, and say what it does not mean. */}
+            {provider.failed
+              ? 'Their status page is not answering us — that does not mean anything is down.'
+              : (provider.summaryText ?? provider.covers)}
           </span>
           {provider.incidents.length > 0 && (
             <span

@@ -9,6 +9,25 @@
 import { NETWORK_CACHE } from '@/lib/data/cityConfig';
 import type { NetworkHealth, NetworkSegmentSummary, NetworkSegment, NetworkComponent } from '@/lib/types/city';
 
+/**
+ * How this app identifies itself when it reads somebody else's status page.
+ *
+ * Node sends no `User-Agent` at all unless one is set, and a request with no
+ * UA is one of the oldest things a WAF blocks. Network Platforms' page sits
+ * behind Cloudflare and returned **403 to the Vercel function** on 2026-12-06
+ * while answering the same two URLs fine from a South African laptop — so the
+ * card read "Unreadable" in production and nowhere else.
+ *
+ * Deliberately a plain identifier and a contact URL, not a spoofed browser
+ * string: the point is to be a recognisable, blockable, well-behaved client,
+ * not to sneak past a rule somebody meant to apply. If this is still refused
+ * the block is on the IP rather than the agent, and the honest answer is to
+ * keep saying "Unreadable" rather than to work around it.
+ *
+ * No personal or committee details belong in here — it goes to third parties.
+ */
+const CLIENT_UA = 'SX7RA-Neighbourhood-App/1.0 (+https://neighborhood-choice.vercel.app)';
+
 export function asArray<T>(value: T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [];
 }
@@ -115,7 +134,7 @@ export async function getText(url: string, accept: string): Promise<string | nul
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { Accept: accept },
+      headers: { Accept: accept, 'User-Agent': CLIENT_UA },
       next: { revalidate: NETWORK_CACHE.seconds },
     });
     if (!response.ok) {
