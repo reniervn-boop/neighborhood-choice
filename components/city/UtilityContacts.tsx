@@ -106,6 +106,92 @@ function MailIcon({ colour }: { colour: string }) {
   );
 }
 
+/**
+ * The numbers and addresses beyond the headline one.
+ *
+ * The City publishes several per entity and they are not interchangeable —
+ * Pikitup's illegal-dumping hotline will not take a missed collection, and the
+ * bin-replacement line will not take either. These used to be dropped on the
+ * floor because the config had one `phone` field, so a resident rang the call
+ * centre for a stolen bin and was told to ring a different number tomorrow.
+ *
+ * Every number here is a real tel: link for the same reason the headline one
+ * is: nobody copies a phone number off a screen by hand.
+ */
+function ExtraDetails({ contact }: { contact: UtilityContact }) {
+  const { extraNumbers, extraEmails, sms, hours, walkIn, xHandle, whatsappNote } = contact;
+  const hasAny =
+    (extraNumbers?.length ?? 0) > 0 ||
+    (extraEmails?.length ?? 0) > 0 ||
+    !!sms ||
+    !!hours ||
+    !!walkIn ||
+    !!xHandle ||
+    !!whatsappNote;
+  if (!hasAny) return null;
+
+  const line = { color: 'var(--text-muted)', fontSize: 'var(--text-xs)' } as const;
+
+  return (
+    <div className="mt-1.5 space-y-0.5">
+      {extraNumbers?.map((n) => (
+        <p key={n.phone + n.label} style={line} className="leading-snug">
+          {n.label}:{' '}
+          <a
+            href={telLink(n.phone) ?? '#'}
+            className="font-bold tabular-nums"
+            style={{ color: 'var(--primary)' }}
+          >
+            {n.phone}
+          </a>
+        </p>
+      ))}
+      {sms && (
+        <p style={line} className="leading-snug">
+          SMS: <span className="font-bold tabular-nums">{sms}</span>
+        </p>
+      )}
+      {whatsappNote && (
+        <p style={line} className="leading-snug">
+          WhatsApp: {whatsappNote}
+        </p>
+      )}
+      {extraEmails?.map((e) => (
+        <p key={e.email + e.label} style={line} className="leading-snug break-all">
+          {e.label}:{' '}
+          <a href={`mailto:${e.email}`} className="font-bold" style={{ color: 'var(--primary)' }}>
+            {e.email}
+          </a>
+        </p>
+      ))}
+      {hours && (
+        <p style={line} className="leading-snug">
+          Answered {hours}.
+        </p>
+      )}
+      {walkIn && (
+        <p style={line} className="leading-snug">
+          In person: {walkIn}
+        </p>
+      )}
+      {xHandle && (
+        <p style={line} className="leading-snug">
+          On X:{' '}
+          <a
+            href={`https://x.com/${xHandle.replace(/^@/, '')}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold"
+            style={{ color: 'var(--primary)' }}
+          >
+            {xHandle}
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ContactRow({ contact }: { contact: UtilityContact }) {
   const tel = telLink(contact.phone);
   const wa = whatsappLink(
@@ -148,12 +234,19 @@ function ContactRow({ contact }: { contact: UtilityContact }) {
               {contact.phone}
             </p>
           ) : (
-            <p
-              className="mt-1"
-              style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}
-            >
-              No confirmed number yet — use Joburg Connect below.
-            </p>
+            /* Only an apology when there is genuinely no way through. Traffic
+               signals are email-only by design, and telling someone we have
+               "no confirmed number" for a contact that was never meant to
+               have one reads as a gap in the app rather than a fact. */
+            !contact.email &&
+            !contact.whatsapp && (
+              <p
+                className="mt-1"
+                style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}
+              >
+                No confirmed number yet — use Joburg Connect below.
+              </p>
+            )
           )}
           {contact.phoneNote && (
             <p
@@ -163,6 +256,8 @@ function ContactRow({ contact }: { contact: UtilityContact }) {
               {contact.phoneNote}
             </p>
           )}
+
+          <ExtraDetails contact={contact} />
         </div>
 
         <div className="flex gap-2 flex-shrink-0">

@@ -389,6 +389,10 @@ export function refuseDayName(): string | null {
 //   (a) app/contacts/page.tsx          — already live in the app
 //   (b) lib/services/municipalityService.ts — already used to submit faults
 //   (c) verified from the entity's own site on 2026-12-06 (marked inline)
+//   (d) the committee's circulated "IMPORTANT CITY OF JOBURG CONTACTS"
+//       sheet, supplied by Renier on 2026-12-06. Where (d) disagreed with a
+//       number already here, (d) wins and the old value is named in a
+//       comment so the change is reviewable rather than silent.
 //
 // 0860 562 874 is Joburg Connect, the City of Johannesburg's single call
 // centre. It is listed on pikitup.co.za alongside 011 375 5555, which is why
@@ -408,60 +412,143 @@ export const UTILITIES: UtilityContact[] = [
     id: 'city-power',
     name: 'City Power',
     handles: 'Power off, sparking poles, meter problems, street lights',
-    phone: '011 490 7484', // City Power's own published call-centre number
-    phoneNote: 'Have your meter or account number ready — they ask first. Toll-free alternative: 0800 202 925.',
+    phone: '011 490 7484', // (c) + (d)
+    phoneNote:
+      'Have your meter or account number ready — they ask first. Ask for a reference before you hang up.',
+    extraNumbers: [
+      { label: 'Joburg Connect (alternative)', phone: '0860 562 874' },
+      // Deliberately listed, unlike before. The old comment called this
+      // "not a reporting number" and left it out entirely, so a resident
+      // whose fault had gone quiet had nowhere to escalate to.
+      { label: 'Escalation — a fault already logged', phone: '0800 003 156' },
+    ],
     whatsapp: null,
     email: null,
-    portalUrl: 'https://citypower.mobi/login', // (b) + verified 200
+    portalUrl: 'https://citypower.mobi/login', // verified 200 on 2026-12-06
     portalLabel: 'Log a fault on citypower.mobi',
+    xHandle: '@CityPowerJhb', // (d)
     icon: '⚡',
   },
   {
     id: 'joburg-water',
     name: 'Johannesburg Water',
     handles: 'No water, burst pipes, leaking meters, sewer overflows',
-    phone: '011 688 1400', // (b) lib/services/municipalityService.ts
-    phoneNote: 'A sewer overflow is an emergency — say so in the first sentence.',
+    phone: '011 688 1699', // (d) — replaces 011 688 1400, see note below
+    phoneNote:
+      'A sewer overflow is an emergency — say so in the first sentence.',
+    extraNumbers: [{ label: 'Joburg Connect (alternative)', phone: '0860 562 874' }],
+    sms: '45201', // (d)
     whatsapp: null,
-    email: 'fault@jwater.co.za', // (b)
-    portalUrl: 'https://customer.forcelink.net/joburg_water/login', // (b) + verified 200
+    email: 'fault@jwater.co.za', // (b) + (d)
+    // The committee's sheet gives jwfaultlogging.jwater.co.za. That host is a
+    // CNAME for za2.forcelink.net — the same Forcelink system this already
+    // points at — but it fails the TLS handshake outright (checked
+    // 2026-12-06), so it cannot be opened over https. The working entrance to
+    // the same system is kept instead.
+    portalUrl: 'https://customer.forcelink.net/joburg_water/login',
     portalLabel: 'Log a fault on the Joburg Water portal',
+    xHandle: '@jhbwater', // (d)
     icon: '💧',
   },
   {
     id: 'jra',
     name: 'Joburg Roads Agency (JRA)',
     handles: 'Potholes, traffic lights out, missing signs, blocked storm drains',
-    phone: '011 375 5555', // (a) app/contacts/page.tsx — JRA eServices
-    phoneNote: 'Or use Joburg Connect below and ask for roads.',
+    phone: '0800 562 874', // (d) — toll-free, listed first for that reason
+    phoneNote: 'Toll-free. Or use Joburg Connect below and ask for roads.',
+    extraNumbers: [{ label: 'Joburg Connect', phone: '011 375 5555' }],
     whatsapp: null,
-    email: 'hotline@jra.org.za', // (b)
+    email: 'hotline@jra.org.za', // (b) + (d)
+    extraEmails: [{ label: 'Joburg Connect', email: 'joburgconnect@joburg.org.za' }],
     portalUrl: 'https://www.jra.org.za/', // verified 200
     portalLabel: 'JRA website and depot list',
+    xHandle: '@myjra', // (d)
     icon: '🛣️',
+  },
+  {
+    id: 'traffic-signals',
+    name: 'Traffic signals (provincial roads)',
+    handles:
+      'Traffic lights on a provincial road. Lights on a City road are JRA — if you are not sure, report to both',
+    phone: null,
+    whatsapp: null,
+    email: 'TrafficSignals@gauteng.gov.za', // (d)
+    portalUrl: null,
+    icon: '🚦',
   },
   {
     id: 'pikitup',
     name: 'Pikitup',
-    handles: 'Bins not collected, illegal dumping, skips',
-    phone: '011 712 5000', // (a) app/contacts/page.tsx
-    whatsapp: '27827791361', // (c) verified on pikitup.co.za — 082 779 1361
-    email: null,
+    handles: 'Bins not collected, illegal dumping, skips, damaged or stolen bins',
+    phone: '010 055 5990', // (d) — replaces 011 712 5000, which is on no current sheet
+    extraNumbers: [
+      { label: 'Call centre (alternative)', phone: '011 375 5555' },
+      { label: 'Illegal dumping hotline', phone: '080 0873 343' },
+      { label: 'Replace a damaged or stolen bin', phone: '087 357 1068' },
+    ],
+    // The 082 779 1361 that used to sit here is JMPD's illegal-dumping
+    // WhatsApp, not Pikitup's — see the JMPD entry below. Pikitup publishes
+    // no WhatsApp number on the committee's sheet, so this is null rather
+    // than a number that reaches the wrong department.
+    whatsapp: null,
+    email: 'info@pikitup.co.za', // (d)
     portalUrl: 'https://pikitup.co.za/', // verified 200
     portalLabel: 'Pikitup website',
+    xHandle: '@CleanerJoburg', // (d)
+    hours: 'Monday to Friday, 08h00–16h30',
     icon: '♻️',
+  },
+  {
+    id: 'jmpd',
+    name: 'JMPD',
+    handles: 'By-law enforcement, illegal dumping caught in the act, traffic policing',
+    phone: '011 375 5911', // (d)
+    whatsapp: '27827791361', // (d) — 082 779 1361, JMPD's illegal-dumping line
+    whatsappNote: 'Illegal dumping — send the address and a photo.',
+    email: null,
+    portalUrl: null,
+    icon: '🚓',
+  },
+  {
+    id: 'city-parks',
+    name: 'Joburg City Parks and Zoo',
+    handles: 'Trees down or overhanging, parks, verges, cemeteries',
+    phone: '011 375 5555', // (d)
+    extraNumbers: [{ label: 'Joburg Connect — choose option 0', phone: '0860 562 874' }],
+    whatsapp: '27828030748', // (d) — 082 803 0748
+    whatsappNote: 'Send the address and a photo.',
+    email: 'trees@jhbcityparks.com', // (d)
+    extraEmails: [{ label: 'Joburg Connect', email: 'joburgconnect@joburg.org.za' }],
+    portalUrl: null,
+    xHandle: '@JoburgParksZoo', // (d)
+    icon: '🌳',
   },
   {
     id: 'joburg-connect',
     name: 'Joburg Connect',
     handles: "The City's one call centre — use it when nobody else answers",
-    phone: '0860 562 874', // (a) + (b) + (c)
-    phoneNote: 'Choose the service you need from the menu. Ask for a reference number before you hang up.',
+    phone: '0860 562 874', // (a) + (b) + (c) + (d)
+    phoneNote:
+      'Choose the service you need from the menu. Ask for a reference number before you hang up.',
+    extraNumbers: [{ label: 'Alternative', phone: '011 375 5555' }],
     whatsapp: null,
-    email: null,
+    email: 'joburgconnect@joburg.org.za', // (d)
     portalUrl: 'https://eservices.joburg.org.za/', // verified 200
     portalLabel: 'Joburg e-Services',
     icon: '🏙️',
+  },
+  {
+    id: 'billing',
+    name: 'City of Joburg billing',
+    handles: 'Account queries, wrong readings, disputed amounts',
+    phone: '0860 562 874', // (d)
+    phoneNote: 'Choose option 1 for billing.',
+    whatsapp: null,
+    email: 'regionFrevenue@joburg.org.za', // (d) — Region F covers this suburb
+    portalUrl: 'https://eservices.joburg.org.za/',
+    portalLabel: 'Joburg e-Services',
+    walkIn: 'Thuso House Customer Service Centre, 61 Jorrison Street, Braamfontein',
+    icon: '🧾',
   },
 ];
 

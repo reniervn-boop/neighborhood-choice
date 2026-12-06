@@ -236,6 +236,27 @@ export interface UtilityContact {
   portalLabel?: string;
   /** Emoji marker — this codebase already uses emoji for category icons. */
   icon: string;
+
+  // ─── Added 2026-12-06, from the committee's circulated CoJ contact sheet ───
+  // The City publishes more than one number per entity and they are not
+  // interchangeable: an illegal-dumping hotline is not the call centre, and a
+  // bin-replacement line will not take a missed-collection report. Collapsing
+  // them into one `phone` was losing the distinction, and a resident who rings
+  // the wrong one is told to ring back tomorrow.
+  /** Further numbers, each labelled with what it is actually for. */
+  extraNumbers?: { label: string; phone: string }[];
+  /** Additional addresses beyond `email`, each labelled. */
+  extraEmails?: { label: string; email: string }[];
+  /** SMS short code, e.g. Joburg Water's "45201". */
+  sms?: string | null;
+  /** Public X/Twitter handle, including the leading @. */
+  xHandle?: string | null;
+  /** When the line is actually answered. */
+  hours?: string;
+  /** Walk-in customer service address, where one is published. */
+  walkIn?: string;
+  /** What to send on WhatsApp for it to be actioned. */
+  whatsappNote?: string;
 }
 
 /** One step in the "how to actually get this fixed" playbook. */
