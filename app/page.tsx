@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/hooks/useAuth';
 import CityStatusCard from '@/components/city/CityStatusCard';
 import NetworkStatusCard from '@/components/city/NetworkStatusCard';
+import WaterStatusCard from '@/components/city/WaterStatusCard';
 import JoburgSkyline from '@/components/JoburgSkyline';
 import { Button, SectionHeader } from '@/components/ui';
 import {
@@ -143,7 +144,12 @@ export default function Home() {
               <CityStatusCard />
               {/* Power, water, internet are the same daily question asked
                   three ways. Keeping them in one section means nobody has to
-                  guess which screen answers "why is nothing working". */}
+                  guess which screen answers "why is nothing working".
+
+                  Water sits in the middle because until now this heading was
+                  lying: it said "water" and the app had nothing to show for it
+                  but a committee notice somebody typed in by hand. */}
+              <WaterStatusCard className="mt-3" />
               <NetworkStatusCard className="mt-3" />
             </section>
 

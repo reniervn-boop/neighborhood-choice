@@ -174,18 +174,139 @@ export const ESP_TOKEN_HEADER = 'token';
  * The asymmetry is deliberate: the national stage changes a few times a day at
  * most, and a block's schedule almost never changes.
  */
+/**
+ * EskomSePush community outage reports.
+ *
+ * ── Why this exists ─────────────────────────────────────────────────────────
+ * Until now the app could not answer "is the water off?" at all. Water
+ * outages appeared only when a committee member happened to post a notice,
+ * which is hours after the street already knows. ESP's `/reports` endpoint is
+ * crowd-sourced — neighbours in this area pressing "water is off" in their own
+ * app — and it covers `water`, `electricity` and `internet`.
+ *
+ * ── The credit maths, which is the whole design constraint ──────────────────
+ * `/reports` costs **2 credits a call**, against a 50-a-day licence. The daily
+ * budget therefore has to be shared:
+ *
+ *   schedule       6h TTL    4 calls    4 credits
+ *   status        90m TTL   16 calls   16 credits
+ *   water reports  2h TTL   12 calls   24 credits
+ *   ─────────────────────────────────────────────
+ *   total                              44 of 50
+ *
+ * That leaves six credits of headroom and `quotaFloor` as the backstop. It is
+ * also why only ONE category is polled by default. Electricity is already
+ * answered by the load-shedding schedule, and `reports_nearby` — which would
+ * cover neighbouring suburbs — costs 5 credits a call and is out of reach
+ * entirely on this plan.
+ *
+ * On a larger ESP plan, add categories here and drop the TTL.
+ */
+/**
+ * Johannesburg Water's official notices, read from their WordPress feed.
+ *
+ * ── Which feed, and why it is not the obvious one ───────────────────────────
+ * The URL everybody reaches for is the interruptions category:
+ *
+ *   /blog/category/interruptions/feed/   newest item 19 April 2023
+ *   /category/interruptions/feed/        zero items
+ *   /feed/                               current — this is the live one
+ *
+ * The interruptions category was abandoned nearly four years ago. Ingesting it
+ * would have produced a water tracker permanently displaying 2023 notices,
+ * which is the same quiet-staleness failure the network card's 48-hour rule
+ * exists to prevent. Verified against the live site on 2026-12-06.
+ *
+ * ── What this source is and is not ──────────────────────────────────────────
+ * It is authoritative: planned Rand Water shutdowns, restriction levels,
+ * customer notices, the daily "System Updates" bulletin. It is NOT real time —
+ * posts arrive on their schedule, not when a pipe bursts. Live "is the water
+ * off right now" comes from ESP_REPORTS above, which is neighbours reporting
+ * in the last half hour. The two answer different questions and the card shows
+ * both separately.
+ */
+export const WATER_NOTICES = {
+  feedUrl: 'https://www.johannesburgwater.co.za/feed/',
+  siteUrl: 'https://www.johannesburgwater.co.za/',
+  /** Their posts are bulletins, not bursts; an hour is plenty. */
+  ttlSeconds: 3600,
+  /** Most notices to carry. The feed itself only returns ten. */
+  maxItems: 8,
+  /**
+   * Names that mean "this concerns us".
+   *
+   * Deliberately wider than Sundowner Ext 7: Johannesburg Water writes at
+   * reservoir and region level, and a notice naming Randburg or the Northern
+   * suburbs affects this street without ever saying "Sundowner". Matching is
+   * case-insensitive substring on the title and body.
+   */
+  localTerms: [
+    'sundowner',
+    'randburg',
+    'ward 134',
+    'northern',
+    'north west',
+    'north-west',
+    'honeydew',
+    'ferndale',
+    'bromhof',
+    'olivedale',
+    'northgate',
+    'blackheath',
+    'linden',
+    'cresta',
+    'northcliff',
+  ],
+  /**
+   * Terms that mean the notice is about everybody, including us — a city-wide
+   * restriction level or a Rand Water shutdown is relevant whether or not it
+   * names this suburb.
+   */
+  cityWideTerms: [
+    'city of johannesburg',
+    'citywide',
+    'city-wide',
+    'all areas',
+    'rand water',
+    'water restrictions',
+    'level 1',
+    'level 2',
+    'level 3',
+  ],
+} as const;
+
+export const ESP_REPORTS = {
+  /** Categories to poll. Each one costs 2 credits per refresh. */
+  categories: ['water'] as const,
+  /** Two hours. See the budget above before lowering this. */
+  ttlSeconds: 7200,
+  /**
+   * ESP buckets reports per half hour. Anything older than this is history
+   * rather than "right now", and is used only for the trend line.
+   */
+  currentWindowMs: 90 * 60 * 1000,
+} as const;
+
+export type EspReportCategory = (typeof ESP_REPORTS.categories)[number] | 'electricity' | 'internet';
+
 export const ESP_CACHE = {
   /**
    * How long a stage reading is reused before ESP is asked again.
    *
-   * 45 minutes, and the number is set by the licence rather than by taste.
+   * 90 minutes, and the number is set by the licence rather than by taste.
    * The live `x-ratelimit-limit` header on this association's key reads **50
    * credits a day**, resetting at midnight UTC. Work the budget backwards:
    *
    *   schedule    4/day   (6h TTL, below)
-   *   status     32/day   (45min TTL — 86400 / 2700)
+   *   status     16/day   (90min TTL — 86400 / 5400)
+   *   water      12/day   (2h TTL, 2 credits each — see ESP_REPORTS)
    *   ──────────────────
-   *   total      36/day,  leaving 14 for area lookups and manual refreshes
+   *   total      44/day,  leaving 6 of the 50-a-day licence as headroom
+   *
+   * This was 45 minutes until community water reports were added. Those cost
+   * 2 credits a call and had to be funded from somewhere; the stage number is
+   * the cheapest thing to let age, since it has read 0 nationally since May
+   * 2025 and the times a resident plans around come from the schedule.
    *
    * This was 600 seconds, which is 144 status calls a day — nearly three
    * times the whole allowance. It would not have failed loudly: `quotaFloor`
@@ -202,7 +323,7 @@ export const ESP_CACHE = {
    * rather than editing here — the override exists so the licence can change
    * without a deploy.
    */
-  statusSeconds: 2700,
+  statusSeconds: 5400,
   scheduleSeconds: 21600,
   /**
    * Stop calling ESP when this few credits are left, and serve the cached copy

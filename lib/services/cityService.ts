@@ -41,9 +41,11 @@ import type {
   CityNoticeDraft,
   CityNoticeInput,
   CityNoticeKind,
+  CommunityReportsView,
   LoadSheddingProblem,
   LoadSheddingView,
   NetworkStatusView,
+  WaterNoticesView,
 } from '@/lib/types/city';
 import { DATA_TIMEOUT_MS, withTimeout } from '@/lib/utils/async';
 
@@ -372,6 +374,54 @@ export async function fetchNetworkStatus(): Promise<NetworkStatusView | null> {
     return data;
   } catch (err) {
     console.warn('[city] network status fetch failed', err);
+    return null;
+  }
+}
+
+/**
+ * Community water (or power, or internet) reports through our own route.
+ *
+ * Answers the question a committee notice cannot answer fast enough: "is it
+ * off for everyone, or just my house?" Same null-means-unknown contract as the
+ * two above.
+ */
+export async function fetchCommunityReports(
+  category: 'water' | 'electricity' | 'internet' = 'water',
+): Promise<CommunityReportsView | null> {
+  try {
+    const response = await withTimeout(
+      fetch(`/api/city/reports?category=${category}`, { cache: 'no-store' }),
+      DATA_TIMEOUT_MS,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as CommunityReportsView;
+    if (data.status !== 'ok' && data.status !== 'problem') return null;
+    return data;
+  } catch (err) {
+    console.warn('[city] community reports fetch failed', err);
+    return null;
+  }
+}
+
+/**
+ * Johannesburg Water's official notices through our own route.
+ *
+ * Deliberately separate from `fetchCommunityReports`: one is what the utility
+ * published, the other is what the neighbours are seeing. Merging them would
+ * let a six-day-old bulletin look like live news.
+ */
+export async function fetchWaterNotices(): Promise<WaterNoticesView | null> {
+  try {
+    const response = await withTimeout(
+      fetch('/api/city/water', { cache: 'no-store' }),
+      DATA_TIMEOUT_MS,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as WaterNoticesView;
+    if (data.status !== 'ok' && data.status !== 'problem') return null;
+    return data;
+  } catch (err) {
+    console.warn('[city] water notices fetch failed', err);
     return null;
   }
 }

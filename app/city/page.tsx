@@ -9,11 +9,12 @@
  *
  *   1. Load-shedding for this block
  *   2. What is off right now (committee notices)
- *   3. Internet — is it the provider, or is it the house
- *   4. Who to phone, and how to reach them
- *   5. Bin day
- *   6. How to actually get this fixed
- *   7. Committee: find our block (only for committee members)
+ *   3. Water — what neighbours report, and what the utility published
+ *   4. Internet — is it the provider, or is it the house
+ *   5. Who to phone, and how to reach them
+ *   6. Bin day
+ *   7. How to actually get this fixed
+ *   8. Committee: find our block (only for committee members)
  */
 
 import { useEffect } from 'react';
@@ -26,10 +27,12 @@ import {
   useLoadShedding,
   useNetworkStatus,
   useNow,
+  useWaterStatus,
 } from '@/lib/hooks/useCity';
 import { SUBURB } from '@/lib/data/cityConfig';
 import LoadSheddingPanel from '@/components/city/LoadSheddingPanel';
 import NetworkStatusPanel from '@/components/city/NetworkStatusPanel';
+import WaterStatusPanel from '@/components/city/WaterStatusPanel';
 import CityNoticeList from '@/components/city/CityNoticeList';
 import UtilityContacts from '@/components/city/UtilityContacts';
 import HowToGetItFixed from '@/components/city/HowToGetItFixed';
@@ -72,6 +75,7 @@ export default function CityPage() {
 
   const loadShedding = useLoadShedding();
   const network = useNetworkStatus();
+  const water = useWaterStatus();
   // One ticking clock for incident ages; a minute is plenty for "87 days".
   const now = useNow(60_000);
   const { notices, loading: noticesLoading, error: noticesError } = useCityNotices({
@@ -133,7 +137,22 @@ export default function CityPage() {
           />
         </section>
 
-        {/* ── 3. Internet ───────────────────────────────────────────────── */}
+        {/* ── 3. Water ──────────────────────────────────────────────────── */}
+        <section>
+          <SectionHeading note="What neighbours are reporting, and what Johannesburg Water has published.">
+            Water
+          </SectionHeading>
+          <WaterStatusPanel
+            reports={water.reports}
+            notices={water.notices}
+            loading={water.loading}
+            failed={water.failed}
+            onRefresh={() => void water.refresh()}
+            now={now}
+          />
+        </section>
+
+        {/* ── 4. Internet ───────────────────────────────────────────────── */}
         <section>
           <SectionHeading note="Is it the provider, or is it something in the house?">
             Internet
@@ -147,7 +166,7 @@ export default function CityPage() {
           />
         </section>
 
-        {/* ── 4. Who to phone ───────────────────────────────────────────── */}
+        {/* ── 5. Who to phone ───────────────────────────────────────────── */}
         <section>
           <SectionHeading note="Tap the green button to WhatsApp, the red one to call.">
             Who to phone
@@ -155,13 +174,13 @@ export default function CityPage() {
           <UtilityContacts />
         </section>
 
-        {/* ── 5. Bin day ────────────────────────────────────────────────── */}
+        {/* ── 6. Bin day ────────────────────────────────────────────────── */}
         <section>
           <SectionHeading>Refuse collection</SectionHeading>
           <RefuseCard />
         </section>
 
-        {/* ── 5. The playbook ───────────────────────────────────────────── */}
+        {/* ── 7. The playbook ───────────────────────────────────────────── */}
         <section>
           <SectionHeading note="Which number first, what to demand, and what to do when nothing happens.">
             How to actually get this fixed
@@ -169,7 +188,7 @@ export default function CityPage() {
           <HowToGetItFixed />
         </section>
 
-        {/* ── 7. Committee setup ────────────────────────────────────────── */}
+        {/* ── 8. Committee setup ────────────────────────────────────────── */}
         {isStaff && (
           <section>
             <SectionHeading note="Committee only — residents do not see this.">

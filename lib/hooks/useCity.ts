@@ -2,16 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  fetchCommunityReports,
   fetchLoadShedding,
   fetchNetworkStatus,
+  fetchWaterNotices,
   pickHeadlineNotice,
   sortNotices,
 } from '@/lib/services/cityService';
 import { subscribeCityNotices } from '@/lib/repositories/cityRepository';
 import type {
   CityNotice,
+  CommunityReportsView,
   LoadSheddingView,
   NetworkStatusView,
+  WaterNoticesView,
 } from '@/lib/types/city';
 import { loadingDeadline } from '@/lib/utils/async';
 
@@ -181,6 +185,82 @@ export function useNetworkStatus(): NetworkStatusState {
   }, []);
 
   return { view, loading, failed, refresh: load };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Water
+// ═══════════════════════════════════════════════════════════════════════════
+
+export interface WaterStatusState {
+  /** What the neighbours are reporting right now. */
+  reports: CommunityReportsView | null;
+  /** What Johannesburg Water has published. */
+  notices: WaterNoticesView | null;
+  loading: boolean;
+  /** True only when *both* sources came back with nothing. */
+  failed: boolean;
+  refresh: () => Promise<void>;
+}
+
+/**
+ * The two halves of the water answer, fetched together.
+ *
+ * One hook rather than two because they answer one question between them and a
+ * card with two independent spinners reads as broken. They are kept as
+ * separate fields, though, and the card labels each: ESP's reports are
+ * neighbours pressing a button, Johannesburg Water's notices are the utility
+ * speaking, and conflating the two would be the kind of invented certainty the
+ * build contract forbids.
+ *
+ * `Promise.all` over two calls that each resolve to null on failure, so one
+ * dead source never hides the other. No polling: the reports route is cached
+ * for two hours to stay inside the ESP credit budget, and the notices feed is
+ * a bulletin board.
+ */
+export function useWaterStatus(): WaterStatusState {
+  const [reports, setReports] = useState<CommunityReportsView | null>(null);
+  const [notices, setNotices] = useState<WaterNoticesView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const [nextReports, nextNotices] = await Promise.all([
+        fetchCommunityReports('water'),
+        fetchWaterNotices(),
+      ]);
+      if (!mounted.current) return;
+      if (nextReports) setReports(nextReports);
+      if (nextNotices) setNotices(nextNotices);
+      setFailed(!nextReports && !nextNotices);
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    const cancelDeadline = loadingDeadline(() => {
+      if (mounted.current) {
+        setLoading(false);
+        setFailed(true);
+      }
+    });
+
+    void load().then(cancelDeadline);
+
+    return () => {
+      mounted.current = false;
+      cancelDeadline();
+    };
+  }, [load]);
+
+  return { reports, notices, loading, failed, refresh: load };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

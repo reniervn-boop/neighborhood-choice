@@ -31,6 +31,7 @@
 import {
   ESP_BASE_URL,
   ESP_CACHE,
+  ESP_REPORTS,
   ESP_TOKEN_HEADER,
 } from '@/lib/data/cityConfig';
 import type { LoadSheddingProblem } from '@/lib/types/city';
@@ -289,6 +290,37 @@ export function fetchSchedule(
     'schedule',
     { id: scheduleId },
     scheduleTtlSeconds(),
+  );
+}
+
+/** Raw shape of `/reports` and `/reports_nearby`. Verified 2026-12-06. */
+export interface EspReportsResponse {
+  chats?: { body?: string; created?: string | null; active?: string | null }[];
+  health?: { state?: string };
+  metrics?: { current_reports?: number; window_minutes?: number };
+  /**
+   * Buckets are keyed by the category name, e.g.
+   *   { start: "...", water: { off: 0, on: 1 } }
+   * so the category has to be known to read them.
+   */
+  reports?: Record<string, unknown>[];
+}
+
+/**
+ * Community outage reports for one area.
+ *
+ * **Costs 2 API credits a call**, not 1 — the most expensive thing this app
+ * asks ESP for. See ESP_REPORTS in lib/data/cityConfig.ts for how that is
+ * funded out of a 50-a-day licence before changing the TTL.
+ */
+export function fetchReports(
+  areaId: string,
+  category: string,
+): Promise<EspResult<EspReportsResponse>> {
+  return espGet<EspReportsResponse>(
+    'reports',
+    { id: areaId, category },
+    ESP_REPORTS.ttlSeconds,
   );
 }
 

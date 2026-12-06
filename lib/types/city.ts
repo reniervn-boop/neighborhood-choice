@@ -386,3 +386,117 @@ export interface NetworkStatusView {
   /** True when served from the in-process cache rather than a live call. */
   cached: boolean;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Community outage reports (EskomSePush /reports)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Neighbours pressing "it's off" in their own app, counted per half hour.
+ *
+ * This is the first thing in the app that can answer "is the water off, or is
+ * it just my house?" without waiting for a committee member to post a notice.
+ * It is also the first data here that is other people's opinion rather than an
+ * authority's statement, and the UI has to say so: a count of reports is
+ * evidence, not a fact about the pipe.
+ */
+export type ReportsHealth = 'healthy' | 'degraded' | 'critical' | 'unknown';
+
+/** One half-hour bucket, as ESP sends them. */
+export interface ReportBucket {
+  /** Epoch ms of the bucket's start. */
+  start: number;
+  /** Neighbours reporting the service is DOWN in that half hour. */
+  off: number;
+  /** Neighbours reporting it is working. */
+  on: number;
+}
+
+/** A community note ESP surfaced for this area. Other people's words. */
+export interface ReportChat {
+  body: string;
+  createdAt: number | null;
+  activeAt: number | null;
+}
+
+export interface CommunityReportsView {
+  status: 'ok' | 'problem';
+  problem: LoadSheddingProblem | null;
+  category: 'water' | 'electricity' | 'internet';
+  health: ReportsHealth;
+  /** Reports inside ESP's current window — the "right now" number. */
+  currentReports: number;
+  windowMinutes: number | null;
+  /** Newest first. Used for the trend, not the headline. */
+  buckets: ReportBucket[];
+  chats: ReportChat[];
+  fetchedAt: number;
+  cached: boolean;
+  quotaRemaining: number | null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Johannesburg Water official notices
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * What kind of notice this is, inferred from its wording.
+ *
+ * Inference is a guess and is treated as one: `other` is the default, the
+ * original title is always shown, and every notice links to the real post.
+ * The classification orders the list and nothing more — it never replaces
+ * what Johannesburg Water actually wrote.
+ */
+export type WaterNoticeKind =
+  | 'planned'
+  | 'burst'
+  | 'restriction'
+  | 'restored'
+  | 'update'
+  | 'other';
+
+/**
+ * How a notice relates to this suburb.
+ *
+ * `unknown` is load-bearing and is the common case. Johannesburg Water's daily
+ * bulletins arrive in the feed as a title and a link with **no body text** —
+ * the actual list of affected suburbs is a set of WhatsApp screenshots pasted
+ * into the post as JPEGs with empty alt text. There is nothing to match on, so
+ * the app says it does not know instead of quietly deciding the notice is
+ * about somewhere else. `elsewhere` is only ever used when there was real text
+ * to read and this suburb was not in it.
+ */
+export type WaterRelevance = 'local' | 'city-wide' | 'elsewhere' | 'unknown';
+
+export interface WaterNotice {
+  id: string;
+  title: string;
+  /** Plain text, HTML stripped, trimmed to something readable on a phone. */
+  summary: string;
+  publishedAt: number;
+  url: string;
+  kind: WaterNoticeKind;
+  relevance: WaterRelevance;
+  /** Suburb names found in the text, for the "affects" line. */
+  matchedAreas: string[];
+  /** Johannesburg Water's own post categories, e.g. "System Updates 2026". */
+  categories: string[];
+  /**
+   * False when the feed gave us only a headline — so the UI can send the
+   * resident to the post instead of implying the card holds the answer.
+   */
+  hasDetail: boolean;
+}
+
+export interface WaterNoticesView {
+  status: 'ok' | 'problem';
+  /** 'unreachable' when the feed could not be read or parsed. */
+  problem: 'unreachable' | null;
+  notices: WaterNotice[];
+  /** Epoch ms of the newest notice, for the honest staleness line. */
+  newestAt: number | null;
+  /** How many of the returned notices had no readable body. */
+  headlineOnlyCount: number;
+  fetchedAt: number;
+  sourceUrl: string;
+}
