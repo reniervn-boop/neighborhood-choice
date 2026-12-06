@@ -100,6 +100,7 @@ The app degrades honestly without any of them, so you can add them over time.
 | `FIREBASE_ADMIN_SDK_JSON_BASE64` | No push fan-out, no PayFast confirmation. |
 | `NOTIFY_SECRET` / `CRON_SECRET` | The cron routes refuse to run. They are never left open. |
 | `ESKOMSEPUSH_API_KEY` | City screen reads "Load-shedding is not set up yet". |
+| `TOMTOM_API_KEY` | City screen reads "Road closures are not connected yet". Never an empty list. |
 | `CRON_FIREBASE_EMAIL` / `_PASSWORD` | The escalation sweep cannot write. One Firebase user with `role: "committee"`. |
 | `NEXT_PUBLIC_SITE_URL` | No WhatsApp share card on the Scoreboard. |
 | `NEXT_PUBLIC_PAYFAST_MODE` | Stays on sandbox, and the UI says so plainly. |

@@ -5,6 +5,7 @@ import {
   fetchCommunityReports,
   fetchLoadShedding,
   fetchNetworkStatus,
+  fetchRoadClosures,
   fetchWaterNotices,
   pickHeadlineNotice,
   sortNotices,
@@ -15,6 +16,7 @@ import type {
   CommunityReportsView,
   LoadSheddingView,
   NetworkStatusView,
+  RoadClosuresView,
   WaterNoticesView,
 } from '@/lib/types/city';
 import { loadingDeadline } from '@/lib/utils/async';
@@ -261,6 +263,68 @@ export function useWaterStatus(): WaterStatusState {
   }, [load]);
 
   return { reports, notices, loading, failed, refresh: load };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Road closures
+// ═══════════════════════════════════════════════════════════════════════════
+
+export interface RoadClosuresState {
+  view: RoadClosuresView | null;
+  loading: boolean;
+  failed: boolean;
+  refresh: () => Promise<void>;
+}
+
+/**
+ * Road closures near the suburb.
+ *
+ * No polling — the route is cached for ten minutes to stay inside TomTom's
+ * metered tier, and a barricade does not move while you are looking at it.
+ */
+export function useRoadClosures(): RoadClosuresState {
+  const [view, setView] = useState<RoadClosuresView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const next = await fetchRoadClosures();
+      if (!mounted.current) return;
+      if (next) {
+        setView(next);
+        setFailed(false);
+      } else {
+        setFailed(true);
+      }
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    const cancelDeadline = loadingDeadline(() => {
+      if (mounted.current) {
+        setLoading(false);
+        setFailed(true);
+      }
+    });
+
+    void load().then(cancelDeadline);
+
+    return () => {
+      mounted.current = false;
+      cancelDeadline();
+    };
+  }, [load]);
+
+  return { view, loading, failed, refresh: load };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

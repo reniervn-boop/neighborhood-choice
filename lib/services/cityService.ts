@@ -45,6 +45,7 @@ import type {
   LoadSheddingProblem,
   LoadSheddingView,
   NetworkStatusView,
+  RoadClosuresView,
   WaterNoticesView,
 } from '@/lib/types/city';
 import { DATA_TIMEOUT_MS, withTimeout } from '@/lib/utils/async';
@@ -422,6 +423,29 @@ export async function fetchWaterNotices(): Promise<WaterNoticesView | null> {
     return data;
   } catch (err) {
     console.warn('[city] water notices fetch failed', err);
+    return null;
+  }
+}
+
+/**
+ * Road closures near the suburb, through our own route.
+ *
+ * Same null-means-unknown contract. Note that a `no-api-key` payload is a
+ * successful fetch of an honest problem — it comes back as a view, not null,
+ * so the UI can say "not connected yet" rather than "could not reach".
+ */
+export async function fetchRoadClosures(): Promise<RoadClosuresView | null> {
+  try {
+    const response = await withTimeout(
+      fetch('/api/city/roads', { cache: 'no-store' }),
+      DATA_TIMEOUT_MS,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as RoadClosuresView;
+    if (data.status !== 'ok' && data.status !== 'problem') return null;
+    return data;
+  } catch (err) {
+    console.warn('[city] road closures fetch failed', err);
     return null;
   }
 }

@@ -865,3 +865,96 @@ export const NETWORK_CACHE = {
  * this age it is shown with its real age and visually demoted instead.
  */
 export const NETWORK_STALE_INCIDENT_MS = 48 * 60 * 60 * 1000;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Road closures — TomTom Traffic Incident Details v5
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * ═══ WHY TOMTOM AND NOT THE CITY ═══════════════════════════════════════════
+ *
+ * There is no official Johannesburg road-closure feed. Checked on 2026-12-06,
+ * not assumed:
+ *
+ *   - jra.org.za runs WordPress and exposes a live REST API at
+ *     /wp-json/wp/v2/posts. It is press releases: the newest operational post
+ *     is 8 October 2024, and the category list (Announcements, Campaign,
+ *     Current Projects, Featured, Media Centre, World) has nothing for
+ *     closures. Useless for "is Hornbill Road open".
+ *   - citypower.co.za is an Angular shell that makes no API calls at all —
+ *     every page is static assets and images. Its own load-shedding page
+ *     tells residents to follow @CityPowerJhb on X for updates.
+ *
+ * TomTom's incident feed covers South Africa, is documented, versioned, and
+ * returns real geometry. It needs a key, which is the trade.
+ *
+ * ⚠️ NEEDS A KEY: set TOMTOM_API_KEY in the environment. Until it is set this
+ * reports `no-api-key` and makes no network calls — the same honest-unknown
+ * contract as load-shedding, never an invented empty "no closures".
+ */
+
+/** How far around the suburb centre to look, in kilometres. */
+const ROAD_RADIUS_KM = 3;
+
+/** Degrees of latitude per kilometre. Constant enough anywhere on Earth. */
+const KM_PER_DEG_LAT = 110.574;
+
+/**
+ * The bounding box, as TomTom wants it: minLon,minLat,maxLon,maxLat.
+ *
+ * Longitude degrees shrink with latitude, so the longitude span is divided by
+ * cos(latitude) — at Johannesburg's -26° that is a ~11% widening. Getting this
+ * backwards gives a box that is too narrow east-to-west and silently misses
+ * closures on Malibongwe.
+ */
+function suburbBbox(radiusKm: number): string {
+  const latDelta = radiusKm / KM_PER_DEG_LAT;
+  const lonDelta =
+    radiusKm / (KM_PER_DEG_LAT * Math.cos((SUBURB.centre.lat * Math.PI) / 180));
+  const { lat, lon } = SUBURB.centre;
+  return [lon - lonDelta, lat - latDelta, lon + lonDelta, lat + latDelta]
+    .map((n) => n.toFixed(6))
+    .join(',');
+}
+
+export const ROAD_CLOSURES = {
+  baseUrl: 'https://api.tomtom.com/traffic/services/5/incidentDetails',
+  bbox: suburbBbox(ROAD_RADIUS_KM),
+  radiusKm: ROAD_RADIUS_KM,
+  /**
+   * Only the categories that change whether you can get home.
+   *   7  Lane closed
+   *   8  Road closed
+   *   9  Road works
+   *   11 Flooding  — Johannesburg summer; a flooded low-water bridge closes
+   *      a route as completely as a barricade does.
+   * Jams (6) are deliberately excluded: Google Maps does congestion better
+   * than this app ever will, and a permanent amber "traffic" row would train
+   * residents to ignore the card.
+   */
+  categoryFilter: '7,8,9,11',
+  /** `future` catches planned closures, which is half the value of this. */
+  timeValidityFilter: 'present,future',
+  /** Server-side cache. The free tier is metered, and roads move slowly. */
+  ttlSeconds: 600,
+  timeoutMs: 8000,
+  /** Most closures to carry into the payload. */
+  maxIncidents: 12,
+} as const;
+
+/** TomTom's `iconCategory` integers, as documented for v5. */
+export const ROAD_ICON_CATEGORIES: Record<number, string> = {
+  0: 'Unknown',
+  1: 'Accident',
+  2: 'Fog',
+  3: 'Dangerous conditions',
+  4: 'Rain',
+  5: 'Ice',
+  6: 'Traffic jam',
+  7: 'Lane closed',
+  8: 'Road closed',
+  9: 'Road works',
+  10: 'Wind',
+  11: 'Flooding',
+  14: 'Broken-down vehicle',
+};

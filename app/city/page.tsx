@@ -11,10 +11,11 @@
  *   2. What is off right now (committee notices)
  *   3. Water — what neighbours report, and what the utility published
  *   4. Internet — is it the provider, or is it the house
- *   5. Who to phone, and how to reach them
- *   6. Bin day
- *   7. How to actually get this fixed
- *   8. Committee: find our block (only for committee members)
+ *   5. Roads — closures, roadworks and flooding within 3 km
+ *   6. Who to phone, and how to reach them
+ *   7. Bin day
+ *   8. How to actually get this fixed
+ *   9. Committee: find our block (only for committee members)
  */
 
 import { useEffect } from 'react';
@@ -27,12 +28,14 @@ import {
   useLoadShedding,
   useNetworkStatus,
   useNow,
+  useRoadClosures,
   useWaterStatus,
 } from '@/lib/hooks/useCity';
 import { SUBURB } from '@/lib/data/cityConfig';
 import LoadSheddingPanel from '@/components/city/LoadSheddingPanel';
 import NetworkStatusPanel from '@/components/city/NetworkStatusPanel';
 import WaterStatusPanel from '@/components/city/WaterStatusPanel';
+import RoadClosurePanel from '@/components/city/RoadClosurePanel';
 import CityNoticeList from '@/components/city/CityNoticeList';
 import UtilityContacts from '@/components/city/UtilityContacts';
 import HowToGetItFixed from '@/components/city/HowToGetItFixed';
@@ -76,6 +79,7 @@ export default function CityPage() {
   const loadShedding = useLoadShedding();
   const network = useNetworkStatus();
   const water = useWaterStatus();
+  const roads = useRoadClosures();
   // One ticking clock for incident ages; a minute is plenty for "87 days".
   const now = useNow(60_000);
   const { notices, loading: noticesLoading, error: noticesError } = useCityNotices({
@@ -166,7 +170,21 @@ export default function CityPage() {
           />
         </section>
 
-        {/* ── 5. Who to phone ───────────────────────────────────────────── */}
+        {/* ── 5. Roads ──────────────────────────────────────────────────── */}
+        <section>
+          <SectionHeading note="Closures, roadworks and flooding on the way out of the suburb.">
+            Roads
+          </SectionHeading>
+          <RoadClosurePanel
+            view={roads.view}
+            loading={roads.loading}
+            failed={roads.failed}
+            onRefresh={() => void roads.refresh()}
+            now={now}
+          />
+        </section>
+
+        {/* ── 6. Who to phone ───────────────────────────────────────────── */}
         <section>
           <SectionHeading note="Tap the green button to WhatsApp, the red one to call.">
             Who to phone
@@ -174,13 +192,13 @@ export default function CityPage() {
           <UtilityContacts />
         </section>
 
-        {/* ── 6. Bin day ────────────────────────────────────────────────── */}
+        {/* ── 7. Bin day ────────────────────────────────────────────────── */}
         <section>
           <SectionHeading>Refuse collection</SectionHeading>
           <RefuseCard />
         </section>
 
-        {/* ── 7. The playbook ───────────────────────────────────────────── */}
+        {/* ── 8. The playbook ───────────────────────────────────────────── */}
         <section>
           <SectionHeading note="Which number first, what to demand, and what to do when nothing happens.">
             How to actually get this fixed
@@ -188,7 +206,7 @@ export default function CityPage() {
           <HowToGetItFixed />
         </section>
 
-        {/* ── 8. Committee setup ────────────────────────────────────────── */}
+        {/* ── 9. Committee setup ────────────────────────────────────────── */}
         {isStaff && (
           <section>
             <SectionHeading note="Committee only — residents do not see this.">

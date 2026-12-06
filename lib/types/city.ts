@@ -500,3 +500,44 @@ export interface WaterNoticesView {
   fetchedAt: number;
   sourceUrl: string;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Road closures
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** What this does to a resident trying to drive somewhere. */
+export type RoadImpact = 'closed' | 'lane-closed' | 'works' | 'flooding' | 'other';
+
+export interface RoadIncident {
+  id: string;
+  impact: RoadImpact;
+  /** TomTom's own description, in English. Shown as written. */
+  description: string;
+  /** "Malibongwe Drive" — null when the feed does not name the road. */
+  road: string | null;
+  from: string | null;
+  to: string | null;
+  /** Metres of road affected, when given. */
+  lengthM: number | null;
+  /** Delay in seconds. Never calculated for a full closure. */
+  delaySeconds: number | null;
+  startsAt: number | null;
+  endsAt: number | null;
+  /** True when this has not started yet — a planned closure. */
+  planned: boolean;
+  /** Representative point, for a future map. [lat, lon]. */
+  point: { lat: number; lon: number } | null;
+}
+
+export interface RoadClosuresView {
+  status: 'ok' | 'problem';
+  problem: 'no-api-key' | 'unreachable' | null;
+  /** Happening now, worst first. */
+  current: RoadIncident[];
+  /** Announced but not yet started. */
+  planned: RoadIncident[];
+  /** How far around the suburb centre this covers. */
+  radiusKm: number;
+  fetchedAt: number;
+  cached: boolean;
+}
