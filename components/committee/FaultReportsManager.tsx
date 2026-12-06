@@ -21,6 +21,7 @@ const STATUS_META: Record<string, { label: string; text: string; bg: string }> =
 const CATEGORY_ICON: Record<string, string> = {
   Pothole: '🕳️',
   Streetlight: '💡',
+  'Power Outage': '⚡',
   Graffiti: '🎨',
   'Water Main': '💧',
   Stormwater: '🌊',
@@ -33,7 +34,7 @@ const CATEGORY_ICON: Record<string, string> = {
 };
 
 const ALL_CATEGORIES: ReportCategory[] = [
-  'Pothole', 'Streetlight', 'Graffiti', 'Water Main',
+  'Pothole', 'Streetlight', 'Power Outage', 'Graffiti', 'Water Main',
   'Stormwater', 'Traffic Light', 'Pavement', 'Other',
   'Pavement Care', 'Poster Removal', 'Garden/Greening',
 ];

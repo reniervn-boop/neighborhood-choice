@@ -11,6 +11,13 @@ import type { LifecycleReport } from '@/lib/types/reports';
 
 const BASE_SLA_HOURS: Record<ReportCategory, number> = {
   'Water Main': 12,      // burst pipes / no water — urgent
+  // Premises or street with no power. Deliberately the same window as a burst
+  // water main, which is the shortest window this table already allows for a
+  // loss-of-service fault — not a stricter one invented here. Paired with a
+  // 'high' default severity below it lands on a 6-hour effective window, which
+  // is what makes a street outage escalate to the ward councillor on the same
+  // day, while a single 'Streetlight' (120h / medium) still takes five.
+  'Power Outage': 12,
   'Traffic Light': 24,   // robot down — safety critical
   Stormwater: 72,
   Pothole: 168,          // 7 days
@@ -27,6 +34,7 @@ const BASE_SLA_HOURS: Record<ReportCategory, number> = {
 /** Default severity inferred from category when none is set. */
 const DEFAULT_SEVERITY: Record<ReportCategory, ReportSeverity> = {
   'Water Main': 'high',
+  'Power Outage': 'high',
   'Traffic Light': 'high',
   Stormwater: 'medium',
   Pothole: 'medium',

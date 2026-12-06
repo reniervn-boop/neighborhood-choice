@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Power, water and fibre on the home screen, in three scannable rows.
+ * The City's live status on the home screen, in scannable rows.
  *
  * ── What this replaces ──────────────────────────────────────────────────────
  * Three cards that had each been designed on its own day: a black
@@ -11,11 +11,23 @@
  * so the one job the row had, letting somebody tell at a glance which row was
  * water and which was fibre, was the thing it did worst.
  *
- * Now they are three instances of the same row the City screen uses
+ * Now they are instances of the same row the City screen uses
  * (components/city/StatusRow.tsx): colour rail, tinted icon, near-black name,
  * the status in a word, the answer in a sentence. The summaries come from the
  * same blockSummary.ts the City screen reads, so the home screen and /city can
  * never disagree about whether the water is off.
+ *
+ * ── Why all five, and in this order ─────────────────────────────────────────
+ * It began as power, water and fibre. That hid the two rows that carry the
+ * worst news: `Reported`, which is what the committee has actually posted, and
+ * `Roads`, which goes red for a closure within 3 km. A resident could open the
+ * home screen to three calm green rows while three roads around them were
+ * shut, and never learn it unless they thought to tap through to /city.
+ *
+ * The order matches /city exactly — power, reported, water, fibre, roads — so
+ * the two screens cannot teach different habits about where to look. Both read
+ * the same blockSummary.ts, so they can never disagree about whether the water
+ * is off; the ordering is the other half of that promise.
  *
  * ── Why rows and not the old hero ───────────────────────────────────────────
  * The black load-shedding card looked better in isolation and worse in a
@@ -25,14 +37,29 @@
  */
 
 import Link from 'next/link';
-import { useLoadShedding, useNetworkStatus, useWaterStatus } from '@/lib/hooks/useCity';
+import {
+  useCityNotices,
+  useLoadShedding,
+  useNetworkStatus,
+  useRoadClosures,
+  useWaterStatus,
+} from '@/lib/hooks/useCity';
 import {
   networkSummary,
+  noticesSummary,
   powerSummary,
+  roadsSummary,
   waterSummary,
 } from '@/components/city/blockSummary';
 import StatusRow, { type BlockTone } from '@/components/city/StatusRow';
-import { BoltIcon, ChevronRightIcon, DropletIcon, WifiIcon } from '@/components/icons';
+import {
+  BoltIcon,
+  ChevronRightIcon,
+  ConeIcon,
+  DropletIcon,
+  MegaphoneIcon,
+  WifiIcon,
+} from '@/components/icons';
 
 function Row({
   href,
@@ -76,6 +103,10 @@ export default function UtilityStatusList({ className }: { className?: string })
   const loadShedding = useLoadShedding();
   const network = useNetworkStatus();
   const water = useWaterStatus();
+  const roads = useRoadClosures();
+  const { notices, loading: noticesLoading, error: noticesError } = useCityNotices({
+    limitCount: 20,
+  });
 
   const power = powerSummary(
     loadShedding.view,
@@ -83,6 +114,8 @@ export default function UtilityStatusList({ className }: { className?: string })
     loadShedding.failed,
   );
   const fibre = networkSummary(network.view, network.loading, network.failed);
+  const reported = noticesSummary(notices, noticesLoading, noticesError);
+  const road = roadsSummary(roads.view, roads.loading, roads.failed);
   const wet = waterSummary(
     water.reports,
     water.notices,
@@ -103,8 +136,15 @@ export default function UtilityStatusList({ className }: { className?: string })
           loadShedding.view?.scheduleName ?? undefined
         }
       />
+      <Row
+        href="/city"
+        title="Reported"
+        icon={<MegaphoneIcon className="w-5 h-5" />}
+        {...reported}
+      />
       <Row href="/city" title="Water" icon={<DropletIcon className="w-5 h-5" />} {...wet} />
       <Row href="/network" title="Fibre" icon={<WifiIcon className="w-5 h-5" />} {...fibre} />
+      <Row href="/city" title="Roads" icon={<ConeIcon className="w-5 h-5" />} {...road} />
     </div>
   );
 }

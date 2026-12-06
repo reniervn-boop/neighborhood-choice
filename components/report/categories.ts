@@ -34,6 +34,12 @@ export const FAULT_CATEGORIES: CategoryOption[] = [
     icon: '💧',
     help: 'No water, a burst pipe, a leak running down the road, or a sewer problem.',
   },
+  {
+    value: 'Power Outage',
+    label: 'Power is off',
+    icon: '⚡',
+    help: 'Your house or the whole street has no electricity, and it is not load-shedding.',
+  },
   { value: 'Streetlight', label: 'Street light out', icon: '💡', help: 'A street light that is off, flickering or damaged.' },
   { value: 'Traffic Light', label: 'Robot not working', icon: '🚦', help: 'A traffic light that is out, stuck or flashing.' },
   {

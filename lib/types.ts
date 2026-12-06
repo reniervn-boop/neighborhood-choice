@@ -260,6 +260,13 @@ export type ReportSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type ReportCategory =
   | 'Pothole'
   | 'Streetlight'
+  // A whole premises or street with no power, as distinct from 'Streetlight'
+  // (one lamp out). Both belong to City Power, but they are not the same fault
+  // and do not get the same SLA — the brainmap is explicit that "street lights
+  // have a different escalation to when all the power in the suburb is out".
+  // Before this existed a resident with no power had to file under 'Other',
+  // which routes to the Revenue (billing) department.
+  | 'Power Outage'
   | 'Graffiti'
   | 'Water Main'
   | 'Stormwater'

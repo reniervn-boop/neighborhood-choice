@@ -80,7 +80,7 @@ export const AUTHORITIES: Authority[] = [
     phoneAlt: '(011) 490-7484',
     portalUrl: 'https://citypower.mobi/login',
     portalLabel: 'City Power Self-Service Portal',
-    categories: ['Streetlight'],
+    categories: ['Power Outage', 'Streetlight'],
     color: '#F9A825',
     icon: '💡',
     description: 'Manages electricity supply, power outages and streetlight faults.',
@@ -221,6 +221,8 @@ function categoryWords(category: ReportCategory): string {
       return 'Pothole / road surface';
     case 'Streetlight':
       return 'Street light out';
+    case 'Power Outage':
+      return 'No power (not load-shedding)';
     case 'Water Main':
       return 'No water / burst water main';
     case 'Stormwater':

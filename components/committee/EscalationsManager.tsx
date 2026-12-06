@@ -14,8 +14,9 @@ import { WARD_COUNCILLOR } from '@/lib/services/municipalityService';
 import type { LifecycleReport } from '@/lib/types/reports';
 
 const CATEGORY_ICON: Record<string, string> = {
-  Pothole: '🕳️', Streetlight: '💡', Graffiti: '🎨', 'Water Main': '💧',
-  Stormwater: '🌊', 'Traffic Light': '🚦', Pavement: '🛤️', Other: '⚠️',
+  Pothole: '🕳️', Streetlight: '💡', 'Power Outage': '⚡', Graffiti: '🎨',
+  'Water Main': '💧', Stormwater: '🌊', 'Traffic Light': '🚦',
+  Pavement: '🛤️', Other: '⚠️',
 };
 
 function relTime(hours: number): string {

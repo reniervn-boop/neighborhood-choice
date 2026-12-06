@@ -122,17 +122,23 @@ export default function Home() {
             {feed.offline ? <OfflineNotice onRetry={feed.refresh} busy={feed.refreshing} /> : null}
 
             {/*
-              Power, water and fibre — the same daily question asked three
-              ways, answered in three rows that share their wording and their
-              colours with /city (components/city/StatusRow.tsx).
+              The same daily question asked five ways, answered in rows that
+              share their wording and their colours with /city
+              (components/city/StatusRow.tsx).
 
-              It gets a named heading because an icon-only card is not a
+              The heading used to read "Power, water and fibre", which was
+              accurate until Reported and Roads joined the list and then became
+              a promise the section broke — it named three of the five things
+              under it, so the two rows carrying the worst news were the two
+              the heading said were not there.
+
+              It gets a named heading at all because an icon-only card is not a
               signpost: a resident needs to see the words to learn that this
               app is where they go for it.
             */}
             <section>
               <SectionHeader
-                title="Power, water and fibre"
+                title="What's working today"
                 icon={<BoltIcon className="w-4 h-4" />}
                 href="/city"
                 linkLabel="More"
