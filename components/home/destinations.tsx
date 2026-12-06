@@ -21,6 +21,7 @@ import {
   BallotIcon,
   BellIcon,
   BoltIcon,
+  WifiIcon,
   BookIcon,
   ChartIcon,
   ChatIcon,
@@ -221,6 +222,13 @@ export const DESTINATIONS: Destination[] = [
     Icon: BoltIcon,
     group: 'neighbourhood',
     newThisRound: true,
+  },
+  {
+    href: '/network',
+    label: 'Known outages',
+    sub: 'Internet, fibre and the services apps run on',
+    Icon: WifiIcon,
+    group: 'neighbourhood',
   },
   {
     href: '/crime',

@@ -24,6 +24,8 @@ import {
   TROUBLESHOOT_OUTCOMES,
   TROUBLESHOOT_STEPS,
 } from '@/lib/data/networkTroubleshooting';
+import NetworkChain, { healthColour, healthLabel } from '@/components/city/NetworkChain';
+import ProviderRow from '@/components/city/ProviderRow';
 import type {
   NetworkHealth,
   NetworkProviderView,
@@ -36,6 +38,12 @@ interface Props {
   failed: boolean;
   onRefresh: () => void;
   now: number;
+  /**
+   * 'line'  — only the providers on the path to this house. The City screen
+   *           uses this: somebody there is asking about their own internet.
+   * 'all'   — adds the wider-internet providers. The Outages screen uses it.
+   */
+  scope?: 'line' | 'all';
 }
 
 // ─── Words and colours ───────────────────────────────────────────────────────
@@ -73,38 +81,6 @@ function connectivityWords(health: NetworkHealth): { title: string; body: string
         title: 'Not known right now',
         body: 'The status page could not be read, so this app will not guess. Try the provider’s own page.',
       };
-  }
-}
-
-function healthColour(health: NetworkHealth): string {
-  switch (health) {
-    case 'operational':
-      return 'var(--sx-green, #1A7F37)';
-    case 'degraded':
-    case 'maintenance':
-      return 'var(--sx-amber, #B45309)';
-    case 'partial-outage':
-    case 'major-outage':
-      return 'var(--primary)';
-    default:
-      return 'var(--text-muted)';
-  }
-}
-
-function healthLabel(health: NetworkHealth): string {
-  switch (health) {
-    case 'operational':
-      return 'Working';
-    case 'degraded':
-      return 'Slow';
-    case 'partial-outage':
-      return 'Partly down';
-    case 'major-outage':
-      return 'Down';
-    case 'maintenance':
-      return 'Maintenance';
-    default:
-      return 'Unknown';
   }
 }
 
@@ -467,19 +443,28 @@ function ProviderBlock({ provider, now }: { provider: NetworkProviderView; now: 
         </Card>
       )}
 
-      {/* Component detail, folded away */}
+      {/* The path from the house outwards, with the inventory folded away */}
       <Card>
+        <SectionLabel>Where a problem would be</SectionLabel>
+        <NetworkChain
+          chain={provider.chain}
+          allClear={provider.connectivity === 'operational'}
+        />
+
         <button
           type="button"
           onClick={() => setShowComponents((v) => !v)}
           aria-expanded={showComponents}
-          className="w-full flex items-center justify-between gap-2 text-left"
+          className="w-full flex items-center justify-between gap-2 text-left mt-3 pt-3"
+          style={{ borderTop: '1px solid var(--border-hairline)' }}
         >
           <span
             className="font-bold"
-            style={{ color: 'var(--text-strong)', fontSize: 'var(--text-sm)' }}
+            style={{ color: 'var(--text-body)', fontSize: 'var(--text-2xs)' }}
           >
-            What they are reporting, part by part
+            Every part they publish (
+            {provider.connectivityComponents.length + provider.supportComponents.length}
+            )
           </span>
           <span
             aria-hidden="true"
@@ -578,6 +563,7 @@ export default function NetworkStatusPanel({
   failed,
   onRefresh,
   now,
+  scope = 'line',
 }: Props) {
   if (loading && !view) {
     return (
@@ -623,19 +609,55 @@ export default function NetworkStatusPanel({
     );
   }
 
+  const line = view.providers.filter((p) => p.audience === 'line');
+  const internet = view.providers.filter((p) => p.audience === 'internet');
+
+  // The first `line` provider is this suburb's own ISP and the only one that
+  // gets a hero card and a chain. The rest of the path — national backbone,
+  // undersea cable — is real and worth showing, but giving it equal weight
+  // would blur the one question the hero exists to answer.
+  const [primary, ...otherLine] = line;
+
   return (
     <div className="space-y-3">
-      {view.providers.map((provider) => (
-        <ProviderBlock key={provider.id} provider={provider} now={now} />
-      ))}
+      {primary && <ProviderBlock provider={primary} now={now} />}
+
+      {otherLine.length > 0 && (
+        <div className="space-y-2">
+          <SectionLabel>Further up the line</SectionLabel>
+          {otherLine.map((provider) => (
+            <ProviderRow key={provider.id} provider={provider} now={now} />
+          ))}
+        </div>
+      )}
+
       <Troubleshooter />
+
+      {scope === 'all' && internet.length > 0 && (
+        <div className="space-y-2">
+          <SectionLabel>Apps and websites</SectionLabel>
+          <p
+            className="leading-relaxed -mt-0.5 mb-1"
+            style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2xs)' }}
+          >
+            None of these is your line. They are the services a lot of apps and
+            websites are built on — when one of them is having a bad day, things stop
+            working on a connection that is perfectly healthy, and it is easy to spend
+            an hour rebooting a router that was never the problem.
+          </p>
+          {internet.map((provider) => (
+            <ProviderRow key={provider.id} provider={provider} now={now} />
+          ))}
+        </div>
+      )}
+
       <p
         className="leading-relaxed"
         style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2xs)' }}
       >
-        Status comes from the provider’s own page and covers their network only. If
-        your household is with a different ISP, this card does not describe your line
-        — but the troubleshooting steps still do.
+        Status comes from each provider’s own page. If your household is with a
+        different ISP, the top card does not describe your line — but the
+        troubleshooting steps still do.
       </p>
     </div>
   );

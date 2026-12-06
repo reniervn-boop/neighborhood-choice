@@ -299,6 +299,18 @@ export type NetworkProblem =
   /** Reached it, but the payload was not the shape we understand. */
   | 'malformed';
 
+/**
+ * Where a component sits on the path from the house to the internet.
+ *
+ * This exists so the card can be a chain rather than a list of eighteen rows
+ * that all say "Working". A resident does not want an inventory; they want to
+ * know which link in the path is broken — and when every link is fine, that
+ * the fault is therefore inside their own house.
+ *
+ *   house → fibre → core → upstream
+ */
+export type NetworkSegment = 'fibre' | 'core' | 'upstream' | 'support';
+
 /** One component on a provider's status page. */
 export interface NetworkComponent {
   id: string;
@@ -307,6 +319,18 @@ export interface NetworkComponent {
   status: NetworkHealth;
   /** Parent component's name when this one is nested, else null. */
   group: string | null;
+  segment: NetworkSegment;
+}
+
+/** A roll-up of one link in the chain, for the diagram. */
+export interface NetworkSegmentSummary {
+  segment: NetworkSegment;
+  status: NetworkHealth;
+  /** How many components in this segment are reported healthy. */
+  okCount: number;
+  total: number;
+  /** Names of anything not operational, for the subtitle. */
+  troubled: string[];
 }
 
 /** An open incident or scheduled maintenance. */
@@ -330,6 +354,12 @@ export interface NetworkProviderView {
   id: string;
   name: string;
   statusPageUrl: string;
+  /** 'line' answers "is my internet down"; 'internet' never does. */
+  audience: 'line' | 'internet';
+  /** One line saying what this provider actually covers. */
+  covers: string;
+  /** The provider's own words for its overall state, when it publishes them. */
+  summaryText: string | null;
   /**
    * Worst status across components that affect getting online. This is the
    * headline. Derived from components, never from the page-level badge.
@@ -339,6 +369,8 @@ export interface NetworkProviderView {
   support: NetworkHealth;
   connectivityComponents: NetworkComponent[];
   supportComponents: NetworkComponent[];
+  /** Ordered house-outwards: fibre, core, upstream. Drives the chain diagram. */
+  chain: NetworkSegmentSummary[];
   incidents: NetworkIncident[];
   /** True when this provider's fetch failed and nothing could be read. */
   failed: boolean;

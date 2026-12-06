@@ -551,31 +551,81 @@ export const NOTICE_KIND_ICONS: Record<string, string> = {
  * was written. Match on the component's own name or its parent group's name,
  * lower-cased, substring.
  */
+/**
+ * How a provider's status is published. One adapter per value.
+ *
+ *  instatus    Instatus v3  — /v3/summary.json + /v3/components.json
+ *  statuspage  Atlassian v2 — /api/v2/summary.json (everything in one call)
+ *  aws-rss     An RSS feed of service events, no component list at all
+ */
+export type NetworkProviderKind = 'instatus' | 'statuspage' | 'aws-rss';
+
+/**
+ * Who the provider's status actually answers for.
+ *
+ *  line      The path to this house. Drives the headline and the chain.
+ *  internet  Services the apps on your phone depend on. These do NOT mean
+ *            your line is down — but when Cloudflare is having a bad day,
+ *            half the web breaks and people reasonably conclude their fibre
+ *            is broken. Showing them separately is what prevents an hour of
+ *            rebooting a router that was never the problem.
+ */
+export type NetworkAudience = 'line' | 'internet';
+
 export interface NetworkProviderConfig {
   id: string;
   name: string;
-  /** Instatus `/v3/summary.json` — page badge plus open incidents. */
+  kind: NetworkProviderKind;
+  audience: NetworkAudience;
+  /** One line saying what this provider covers, shown under its name. */
+  covers: string;
+  /** Primary feed. Instatus: summary.json. Statuspage: summary.json. AWS: the RSS. */
   summaryUrl: string;
-  /** Instatus `/v3/components.json` — per-component health. */
-  componentsUrl: string;
-  /** Where to send a resident who wants the provider's own page. */
+  /** Instatus only — its components live at a second URL. */
+  componentsUrl?: string;
+  /** Where to send somebody who wants the provider's own page. */
   statusPageUrl: string;
   /** Lower-cased substrings marking a component as help desk, not network. */
-  supportMatchers: readonly string[];
+  supportMatchers?: readonly string[];
+  /**
+   * Substrings marking the last-mile fibre network (the FNO), as opposed to
+   * the ISP's own core. This is the link a resident's line physically sits on,
+   * and the one whose indicator lights step 6 of the troubleshooter reads.
+   */
+  fibreMatchers?: readonly string[];
+  /**
+   * Substrings marking the links between the ISP and the wider internet —
+   * peering points, exchanges, transit. Everything connectivity-related that
+   * matches neither this nor `fibreMatchers` is treated as the ISP's core.
+   */
+  upstreamMatchers?: readonly string[];
 }
 
+/**
+ * Which status pages the app reads.
+ *
+ * ── On the two audiences ────────────────────────────────────────────────────
+ * Only `line` providers can answer "is my internet down". Everything under
+ * `internet` is deliberately kept out of that headline and shown separately,
+ * because a Cloudflare incident is not a fault on anybody's fibre and must
+ * never be rendered as one.
+ *
+ * ── On payload size ─────────────────────────────────────────────────────────
+ * Cloudflare's summary is 224 KB and carries 487 components; DigitalOcean's is
+ * 98 KB with 295. None of that may reach a phone on mobile data. The
+ * statuspage adapter keeps only group-level components and unresolved
+ * incidents, which is 8 and 19 rows respectively.
+ */
 export const NETWORK_PROVIDERS: readonly NetworkProviderConfig[] = [
   {
     id: 'atomic',
     name: 'Atomic Network',
+    kind: 'instatus',
+    audience: 'line',
+    covers: 'This suburb’s fibre — Octotel, Frogfoot, Vumatel and Openserve',
     summaryUrl: 'https://status.atomic.co.za/v3/summary.json',
     componentsUrl: 'https://status.atomic.co.za/v3/components.json',
     statusPageUrl: 'https://status.atomic.co.za',
-    /**
-     * Atomic groups its own tooling under "Atomic Systems" (Phones, Chat,
-     * Website, Email & Ticket System). The group name alone is enough here;
-     * the rest are kept as a safety net in case the grouping is changed.
-     */
     supportMatchers: [
       'atomic systems',
       'phone',
@@ -586,6 +636,70 @@ export const NETWORK_PROVIDERS: readonly NetworkProviderConfig[] = [
       'portal',
       'billing',
     ],
+    /** Atomic names each FNO explicitly, e.g. "🐙 Octotel Fibre". */
+    fibreMatchers: ['fibre', 'octotel', 'frogfoot', 'vumatel', 'openserve'],
+    /** Atomic groups these under "Upstream Networks" (NAPs, CINX, IP transit). */
+    upstreamMatchers: ['upstream', 'nap ', 'cinx', 'transit', 'peering', 'exchange'],
+  },
+  {
+    id: 'networkplatforms',
+    name: 'Network Platforms',
+    kind: 'instatus',
+    audience: 'line',
+    covers:
+      'National backbone and the undersea cables — the links every SA provider rides on',
+    summaryUrl: 'https://status.networkplatforms.co.za/v3/summary.json',
+    componentsUrl: 'https://status.networkplatforms.co.za/v3/components.json',
+    statusPageUrl: 'https://status.networkplatforms.co.za',
+    supportMatchers: [
+      'monitoring',
+      'general',
+      'web hosting',
+      'virtual hosting',
+      'microsoft 365',
+      'voice and pbx',
+    ],
+    fibreMatchers: ['fttb', 'microwave'],
+    /**
+     * This page is mostly backbone, and backbone is exactly what a resident
+     * never sees until it breaks: WACS and Equano are the undersea cables, and
+     * a cut on either slows the entire country regardless of ISP.
+     */
+    upstreamMatchers: [
+      'ip transit',
+      'peering',
+      'long distance',
+      'wacs',
+      'equano',
+      'core network',
+    ],
+  },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare',
+    kind: 'statuspage',
+    audience: 'internet',
+    covers: 'Sits in front of a large share of the web, including many SA sites',
+    summaryUrl: 'https://www.cloudflarestatus.com/api/v2/summary.json',
+    statusPageUrl: 'https://www.cloudflarestatus.com',
+  },
+  {
+    id: 'digitalocean',
+    name: 'DigitalOcean',
+    kind: 'statuspage',
+    audience: 'internet',
+    covers: 'Hosting that a lot of smaller apps and sites run on',
+    summaryUrl: 'https://status.digitalocean.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.digitalocean.com',
+  },
+  {
+    id: 'aws',
+    name: 'Amazon Web Services',
+    kind: 'aws-rss',
+    audience: 'internet',
+    covers: 'Hosting behind many banking, retail and streaming apps',
+    summaryUrl: 'https://status.aws.amazon.com/rss/all.rss',
+    statusPageUrl: 'https://health.aws.amazon.com/health/status',
   },
 ];
 
@@ -602,6 +716,23 @@ export const NETWORK_CACHE = {
   seconds: 300,
   /** Give up on a slow status page rather than hanging the City screen. */
   timeoutMs: 6000,
+  /**
+   * How far back an AWS RSS item counts as current.
+   *
+   * The feed is a history, not a list of open problems — the first item in it
+   * was three months old when this was written. Without a window the card
+   * would permanently display an incident that ended in September.
+   */
+  awsRecentMs: 24 * 60 * 60 * 1000,
+  /**
+   * Most incidents we will carry for any one provider.
+   *
+   * Cloudflare returned 26 open items on the day this was written, 25 of them
+   * scheduled data-centre maintenance in cities like Atlanta and Toronto.
+   * Nobody in Sundowner Ext 7 needs that calendar, and shipping it is most of
+   * the response body.
+   */
+  maxIncidents: 5,
 } as const;
 
 /**

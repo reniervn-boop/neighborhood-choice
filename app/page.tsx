@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useAuth } from '@/lib/hooks/useAuth';
 import CityStatusCard from '@/components/city/CityStatusCard';
+import NetworkStatusCard from '@/components/city/NetworkStatusCard';
 import JoburgSkyline from '@/components/JoburgSkyline';
 import { Button, SectionHeader } from '@/components/ui';
 import {
@@ -134,12 +135,16 @@ export default function Home() {
             */}
             <section>
               <SectionHeader
-                title="Power and water"
+                title="Power, water and internet"
                 icon={<BoltIcon className="w-4 h-4" />}
                 href="/city"
                 linkLabel="More"
               />
               <CityStatusCard />
+              {/* Power, water, internet are the same daily question asked
+                  three ways. Keeping them in one section means nobody has to
+                  guess which screen answers "why is nothing working". */}
+              <NetworkStatusCard className="mt-3" />
             </section>
 
             <AlertBanner alerts={feed.alerts} now={feed.now} />

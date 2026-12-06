@@ -262,6 +262,15 @@ export const BoltIcon: IconComponent = (p) => (
   </Glyph>
 );
 
+export const WifiIcon: IconComponent = (p) => (
+  <Glyph {...p}>
+    <path d="M3.5 9.25a13 13 0 0 1 17 0" />
+    <path d="M6.75 12.75a8.4 8.4 0 0 1 10.5 0" />
+    <path d="M10 16.25a3.6 3.6 0 0 1 4 0" />
+    <path d="M12 19.5h.01" />
+  </Glyph>
+);
+
 export const DropletIcon: IconComponent = (p) => (
   <Glyph {...p}>
     <path d="M12 3.75s5.5 5.1 5.5 9.4a5.5 5.5 0 0 1-11 0c0-4.3 5.5-9.4 5.5-9.4z" />

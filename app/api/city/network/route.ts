@@ -1,18 +1,20 @@
 /**
- * GET /api/city/network — ISP status for the City screen.
+ * GET /api/city/network — ISP and internet status for the City screen.
  *
  * Public, like /api/city/loadshedding: knowing whether the fibre is down is
  * not private, and a resident whose internet is broken is exactly the person
  * who should not have to sign in first.
  *
- * No key and no quota here, so the caching is politeness rather than
- * protection — see NETWORK_CACHE in lib/data/cityConfig.ts.
+ * None of the five providers needs a key or has a quota, so the caching is
+ * politeness and payload control rather than protection. See the registry in
+ * ./providers/index.ts for how one dead status page is prevented from taking
+ * the others down with it.
  */
 
 import { NextResponse } from 'next/server';
 import { NETWORK_CACHE, NETWORK_PROVIDERS } from '@/lib/data/cityConfig';
 import type { NetworkStatusView } from '@/lib/types/city';
-import { fetchProvider } from '../statusPageClient';
+import { fetchAllProviders } from '../providers';
 
 function respond(view: NetworkStatusView, maxAgeSeconds: number) {
   return NextResponse.json(view, {
@@ -26,35 +28,36 @@ function respond(view: NetworkStatusView, maxAgeSeconds: number) {
 const PROBLEM_CACHE_SECONDS = 60;
 
 export async function GET() {
-  const now = Date.now();
-
   if (NETWORK_PROVIDERS.length === 0) {
     return respond(
       {
         status: 'problem',
         problem: 'not-configured',
         providers: [],
-        fetchedAt: now,
+        fetchedAt: Date.now(),
         cached: false,
       },
       PROBLEM_CACHE_SECONDS,
     );
   }
 
-  // One slow provider must not hold up the rest, and none of them can throw:
-  // fetchProvider always resolves to a view.
-  const providers = await Promise.all(NETWORK_PROVIDERS.map((p) => fetchProvider(p)));
+  const { providers, cached, fetchedAt } = await fetchAllProviders();
 
-  const everyProviderFailed = providers.every((p) => p.failed);
+  // "Problem" means we cannot answer the question this card exists for, which
+  // is about this house's line. A Cloudflare fetch failing is not that, so
+  // only the `line` providers count towards it.
+  const lineProviders = providers.filter((p) => p.audience === 'line');
+  const everyLineProviderFailed =
+    lineProviders.length > 0 && lineProviders.every((p) => p.failed);
 
   return respond(
     {
-      status: everyProviderFailed ? 'problem' : 'ok',
-      problem: everyProviderFailed ? 'unreachable' : null,
+      status: everyLineProviderFailed ? 'problem' : 'ok',
+      problem: everyLineProviderFailed ? 'unreachable' : null,
       providers,
-      fetchedAt: now,
-      cached: false,
+      fetchedAt,
+      cached,
     },
-    everyProviderFailed ? PROBLEM_CACHE_SECONDS : NETWORK_CACHE.seconds,
+    everyLineProviderFailed ? PROBLEM_CACHE_SECONDS : NETWORK_CACHE.seconds,
   );
 }
