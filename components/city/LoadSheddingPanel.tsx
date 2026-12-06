@@ -397,6 +397,32 @@ export default function LoadSheddingPanel({
             Times come from EskomSePush. They are the published schedule — City
             Power can still switch the block off for a fault at any other time.
           </p>
+          {/*
+            The confusion this card used to invite.
+
+            Load reduction is NOT load-shedding. It is City Power switching
+            high-demand suburbs off at peak — typically early morning and early
+            evening — to stop substations failing, and it runs whether or not
+            Eskom has declared a stage. EskomSePush does not publish it: there
+            is no feed for it anywhere, checked 2026-12-06 (citypower.co.za is
+            a static Angular shell that makes no API calls, and points people
+            at @CityPowerJhb).
+
+            So this card can honestly say "No load-shedding right now" while
+            the power is off for load reduction, which to a resident standing
+            in the dark reads as the app being broken. Saying the two are
+            different, in one line, costs nothing and prevents that.
+          */}
+          <p
+            className="mt-2 leading-relaxed"
+            style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}
+          >
+            <strong>Load reduction is not load-shedding.</strong> City Power
+            switches some suburbs off at peak times to protect the substations,
+            and nobody publishes a schedule for it. If your power is off while
+            this says nothing is scheduled, that is usually what it is — check
+            the City Power Randburg channel below.
+          </p>
         </Card>
       )}
 
