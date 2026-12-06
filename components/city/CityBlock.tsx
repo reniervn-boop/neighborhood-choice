@@ -19,21 +19,16 @@
  * Tapping is therefore for detail — the notice list, the trend, the reference
  * numbers — never for the headline.
  *
- * ── Colour ──────────────────────────────────────────────────────────────────
- * Green is working, amber is "something, but not an emergency", red is off or
- * broken, grey is "we do not know". Grey is deliberately NOT green: an unknown
- * is not an all-clear, and colouring a failed fetch green would be the single
- * most dangerous thing this component could do.
- *
- * Colour is never the only signal. Every block states its status in words too,
- * because roughly one man in twelve cannot reliably separate the red from the
- * green, and because a colour alone cannot say "back at 18:00".
+ * The row itself lives in StatusRow, shared with the home screen so the two
+ * cannot drift apart.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDownIcon } from '@/components/icons';
+import StatusRow, { type BlockTone } from './StatusRow';
 
-export type BlockTone = 'good' | 'caution' | 'problem' | 'unknown' | 'neutral';
+export type { BlockTone };
+export { toneColour } from './StatusRow';
 
 interface Props {
   title: string;
@@ -44,51 +39,6 @@ interface Props {
   /** Opens on first render. Defaults to opening anything not well. */
   defaultOpen?: boolean;
   children: ReactNode;
-}
-
-export function toneColour(tone: BlockTone): string {
-  switch (tone) {
-    case 'good':
-      return 'var(--sx-green, #1A7F37)';
-    case 'caution':
-      return 'var(--sx-amber, #B45309)';
-    case 'problem':
-      return 'var(--primary)';
-    case 'neutral':
-      return 'var(--text-muted)';
-    default:
-      return 'var(--text-muted)';
-  }
-}
-
-/** A faint wash of the same colour behind the icon. */
-function toneWash(tone: BlockTone): string {
-  switch (tone) {
-    case 'good':
-      return 'color-mix(in srgb, var(--sx-green, #1A7F37) 12%, transparent)';
-    case 'caution':
-      return 'color-mix(in srgb, var(--sx-amber, #B45309) 14%, transparent)';
-    case 'problem':
-      return 'var(--primary-bg)';
-    default:
-      return 'var(--surface-sunken, rgba(0,0,0,0.05))';
-  }
-}
-
-/** The word under the dot, so colour is never carrying meaning alone. */
-function toneWord(tone: BlockTone): string | null {
-  switch (tone) {
-    case 'good':
-      return 'All clear';
-    case 'caution':
-      return 'Heads up';
-    case 'problem':
-      return 'Problem';
-    case 'unknown':
-      return 'Unknown';
-    default:
-      return null;
-  }
 }
 
 export default function CityBlock({
@@ -118,9 +68,6 @@ export default function CityBlock({
     if (!touched.current) setOpen(wantsOpen);
   }, [wantsOpen]);
 
-  const colour = toneColour(tone);
-  const word = toneWord(tone);
-
   return (
     <div
       className="rounded-card border border-hairline overflow-hidden shadow-card"
@@ -135,63 +82,26 @@ export default function CityBlock({
         aria-expanded={open}
         className="relative w-full flex items-center gap-3 px-3.5 py-3 pl-5 text-left"
       >
-        {/* The status rail. Full height of the row, so the colour reads down a
-            scrolling list even before any of the words are. */}
-        <span
-          aria-hidden="true"
-          className="absolute left-0 top-0 bottom-0 w-1.5"
-          style={{ backgroundColor: colour }}
-        />
-
-        <span
-          aria-hidden="true"
-          className="flex-shrink-0 w-9 h-9 rounded-tile flex items-center justify-center"
-          style={{ backgroundColor: toneWash(tone), color: colour }}
-        >
-          {icon}
-        </span>
-
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
+        <StatusRow
+          title={title}
+          summary={summary}
+          tone={tone}
+          icon={icon}
+          trailing={
+            // Wrapped rather than styled directly: the icon components take
+            // className and strokeWidth only, by design.
             <span
-              className="font-bold uppercase"
+              aria-hidden="true"
+              className="flex-shrink-0 transition-transform duration-200"
               style={{
                 color: 'var(--text-muted)',
-                fontSize: 'var(--text-2xs)',
-                letterSpacing: 'var(--tracking-eyebrow)',
+                transform: open ? 'rotate(180deg)' : 'none',
               }}
             >
-              {title}
+              <ChevronDownIcon className="w-5 h-5" />
             </span>
-            {word && (
-              <span
-                className="font-bold"
-                style={{ color: colour, fontSize: '10px' }}
-              >
-                · {word}
-              </span>
-            )}
-          </span>
-          <span
-            className="block font-bold leading-snug mt-0.5"
-            style={{ color: 'var(--text-strong)', fontSize: 'var(--text-sm)' }}
-          >
-            {summary}
-          </span>
-        </span>
-
-        {/* Wrapped rather than styled directly: the icon components take
-            className and strokeWidth only, by design. */}
-        <span
-          aria-hidden="true"
-          className="flex-shrink-0 transition-transform duration-200"
-          style={{
-            color: 'var(--text-muted)',
-            transform: open ? 'rotate(180deg)' : 'none',
-          }}
-        >
-          <ChevronDownIcon className="w-5 h-5" />
-        </span>
+          }
+        />
       </button>
 
       {open && (

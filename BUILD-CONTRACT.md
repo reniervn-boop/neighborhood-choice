@@ -58,6 +58,13 @@ export async function notifyUser(
 
 A5 and A6 may import and call these. They must never throw — swallow and log internally, so a failed notification never fails the write that triggered it.
 
+> **Superseded 2026-12-06.** `CityStatusCard.tsx`, `WaterStatusCard.tsx` and
+> `NetworkStatusCard.tsx` were deleted. The home screen now renders
+> `components/home/UtilityStatusList.tsx`, which shares its row and its
+> wording with `/city` via `components/city/StatusRow.tsx` and
+> `components/city/blockSummary.ts`. The contract below is kept as a record
+> of the original build; do not go looking for those three files.
+
 Agent **A3** creates `components/city/CityStatusCard.tsx` with a **default export taking no required props**. A4 imports it into the home screen as `import CityStatusCard from '@/components/city/CityStatusCard';`. It must render something sensible when nothing is configured (an honest "not set up yet" state), never a spinner that hangs and never fabricated data.
 
 Agent **A4** creates `components/ui/` primitives and `components/icons/`. **In this round only A4 uses them** — other agents keep using existing patterns, so nobody's build depends on a file that may not exist yet. Migration happens in a later pass.

@@ -2,9 +2,7 @@
 
 import Link from 'next/link';
 import { useAuth } from '@/lib/hooks/useAuth';
-import CityStatusCard from '@/components/city/CityStatusCard';
-import NetworkStatusCard from '@/components/city/NetworkStatusCard';
-import WaterStatusCard from '@/components/city/WaterStatusCard';
+import UtilityStatusList from '@/components/home/UtilityStatusList';
 import JoburgSkyline from '@/components/JoburgSkyline';
 import { Button, SectionHeader } from '@/components/ui';
 import {
@@ -124,33 +122,22 @@ export default function Home() {
             {feed.offline ? <OfflineNotice onRetry={feed.refresh} busy={feed.refreshing} /> : null}
 
             {/*
-              Load-shedding and City outages. Agent A3's card: default export,
-              no props, its own link through to /city, and its own honest
-              "we cannot reach the schedule" state when no API key is set — so
-              on today's deployment this reads as not-set-up rather than broken.
+              Power, water and fibre — the same daily question asked three
+              ways, answered in three rows that share their wording and their
+              colours with /city (components/city/StatusRow.tsx).
 
-              It is the first thing on the feed and it gets a named heading
-              above it, because an icon-only card is not a signpost: a resident
-              needs to see the words "Power and water" to learn that this app
-              is where they go for it.
+              It gets a named heading because an icon-only card is not a
+              signpost: a resident needs to see the words to learn that this
+              app is where they go for it.
             */}
             <section>
               <SectionHeader
-                title="Power, water and internet"
+                title="Power, water and fibre"
                 icon={<BoltIcon className="w-4 h-4" />}
                 href="/city"
                 linkLabel="More"
               />
-              <CityStatusCard />
-              {/* Power, water, internet are the same daily question asked
-                  three ways. Keeping them in one section means nobody has to
-                  guess which screen answers "why is nothing working".
-
-                  Water sits in the middle because until now this heading was
-                  lying: it said "water" and the app had nothing to show for it
-                  but a committee notice somebody typed in by hand. */}
-              <WaterStatusCard className="mt-3" />
-              <NetworkStatusCard className="mt-3" />
+              <UtilityStatusList />
             </section>
 
             <AlertBanner alerts={feed.alerts} now={feed.now} />
