@@ -101,6 +101,7 @@ The app degrades honestly without any of them, so you can add them over time.
 | `NOTIFY_SECRET` / `CRON_SECRET` | The cron routes refuse to run. They are never left open. |
 | `ESKOMSEPUSH_API_KEY` | City screen reads "Load-shedding is not set up yet". |
 | `TOMTOM_API_KEY` | City screen reads "Road closures are not connected yet". Never an empty list. |
+| `WHATSAPP_VERIFY_TOKEN` / `_APP_SECRET` / `_ALLOWED_SENDERS` | Nothing can be forwarded to the app. The committee's paste box still works. |
 | `CRON_FIREBASE_EMAIL` / `_PASSWORD` | The escalation sweep cannot write. One Firebase user with `role: "committee"`. |
 | `NEXT_PUBLIC_SITE_URL` | No WhatsApp share card on the Scoreboard. |
 | `NEXT_PUBLIC_PAYFAST_MODE` | Stays on sandbox, and the UI says so plainly. |

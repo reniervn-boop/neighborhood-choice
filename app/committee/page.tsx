@@ -229,7 +229,30 @@ export default function CommitteePage() {
         {tab === 'moderation' && <ModerationQueue userId={user.uid} userName={user.name} />}
 
         {/* City notices tab */}
-        {tab === 'city' && <CityNoticeManager />}
+        {tab === 'city' && (
+          <div className="space-y-3">
+            {/*
+              The shortcut that saves the retyping. The fastest outage
+              information in Randburg is a WhatsApp post and no software can
+              read one, so a committee member pastes or forwards it and the
+              reference number, areas and expected time are filled in for them.
+              They still read it and press publish.
+            */}
+            <Link
+              href="/committee/inbox"
+              className="block bg-white rounded-2xl border border-gray-100 shadow-sm p-4"
+            >
+              <p className="text-sm font-bold text-gray-900">
+                💬 Turn a WhatsApp message into a notice →
+              </p>
+              <p className="text-xs text-gray-500 mt-0.5 leading-snug">
+                Paste a City Power or Joburg Water message and it fills in the
+                reference number, the areas and the time.
+              </p>
+            </Link>
+            <CityNoticeManager />
+          </div>
+        )}
 
         {/* Escalations tab */}
         {tab === 'escalations' && <EscalationsManager />}

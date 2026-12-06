@@ -541,3 +541,52 @@ export interface RoadClosuresView {
   fetchedAt: number;
   cached: boolean;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The WhatsApp inbox
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * A message somebody forwarded to the app's WhatsApp number, parsed into
+ * something a committee member can approve in one tap.
+ *
+ * `pending` is the only state the webhook can create. Nothing here reaches a
+ * resident until a human moves it to `published`; see lib/server/
+ * whatsappNotice.ts for the three separate reasons that is not negotiable.
+ */
+export type InboxStatus = 'pending' | 'published' | 'discarded';
+
+export interface InboxItem {
+  id: string;
+  status: InboxStatus;
+  /** The message as forwarded, cleaned of invisible characters only. */
+  text: string;
+  /** Who forwarded it, as a display name. Never the raw phone number. */
+  fromLabel: string;
+  /**
+   * SHA-256 of the sender's number, salted with the app secret.
+   *
+   * Stored instead of the number itself so the allowlist can be checked and
+   * repeat senders recognised without the committee panel becoming a list of
+   * residents' phone numbers that anyone with Firestore access can read.
+   */
+  fromHash: string;
+  receivedAt: number;
+  /** What the parser made of it. All of it is editable before publishing. */
+  suggested: {
+    kind: CityNoticeKind;
+    severity: CityNoticeSeverity;
+    title: string;
+    reference: string | null;
+    areas: string[];
+    endsAt: number | null;
+    warnings: string[];
+  };
+  /** Set when a committee member acts on it. */
+  handledBy: string | null;
+  handledAt: number | null;
+  /** The notice this became, when it was published. */
+  noticeId: string | null;
+  /** Hard expiry — an un-actioned forward is deleted, not kept forever. */
+  expiresAt: number;
+}

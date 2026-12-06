@@ -450,6 +450,38 @@ service cloud.firestore {
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
+    // The WhatsApp inbox — forwarded messages awaiting committee approval
+    // ═══════════════════════════════════════════════════════════════════════════
+    //
+    // Written ONLY by the server, through the Admin SDK, which bypasses these
+    // rules. There is deliberately no client `create`: every document here
+    // arrived from outside the app and has not been approved by anybody, and a
+    // client-writable version of this collection would be a way to put text in
+    // front of the committee without going through the signed webhook.
+    //
+    // Read is staff-only rather than signed-in, which is unusual for this app.
+    // The contents are other people's forwarded messages, held for review and
+    // deleted within 14 days; they are not noticeboard material until a
+    // committee member decides they are.
+    match /whatsappInbox/{itemId} {
+      allow read: if isStaff();
+
+      allow create: if false;
+
+      // Only the handling fields may change. The forwarded text, the sender
+      // label and the parse are a record of what arrived and must not be
+      // editable after the fact — a committee member who wants different
+      // wording edits the notice they publish, not the evidence.
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'handledBy', 'handledAt', 'noticeId'])
+        && request.resource.data.status in ['pending', 'published', 'discarded']
+        && request.resource.data.handledBy == request.auth.uid;
+
+      allow delete: if isStaff();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
     // AGM
     // ═══════════════════════════════════════════════════════════════════════════
     match /agmWindows/{agmId} {

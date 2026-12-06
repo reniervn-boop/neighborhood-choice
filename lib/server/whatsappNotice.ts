@@ -119,9 +119,11 @@ function classifySeverity(text: string): CityNoticeSeverity {
   if (/\b(emergency|burst main|no water|complete outage|total outage|evacuat)/.test(s)) {
     return 'critical';
   }
-  if (/\b(planned|scheduled|maintenance|notice of|will be|upcoming)/.test(s)) {
-    return 'info';
-  }
+  // Only phrases that actually mean "announced in advance". An earlier version
+  // had `will be` and `notice of` in here, and filed a live burst main as
+  // planned information because the message said "tankers will be deployed" —
+  // the softest possible wording attached to the most urgent case.
+  if (/\b(planned|scheduled|maintenance|upcoming)\b/.test(s)) return 'info';
   return 'warning';
 }
 
@@ -158,14 +160,20 @@ function findAreas(text: string): string[] {
  * Only a clock time is read — "ETR 18:00", "restored by 14h30". A bare time is
  * taken as today unless that is already past, in which case it is tomorrow;
  * a message that arrives at 23:50 saying "back by 01:00" means tonight, not
- * seventeen hours ago.
+ * seventeen hours ago. That roll-forward is suppressed when the message
+ * says "today": "restored by 14:30 today", read at 17:00, means the utility
+ * has already missed its own estimate, and quietly moving it to tomorrow
+ * would manufacture a promise nobody made.
  *
  * Dates are deliberately NOT parsed. "12/01" is 12 January to a South African
  * and 1 December to half the libraries that would read it, and a notice that
  * expires on the wrong day is worse than one with no end time, which the UI
  * already handles as "nobody has said".
  */
-function findEndsAt(text: string, receivedAt: number): number | null {
+function findEndsAt(
+  text: string,
+  receivedAt: number,
+): { at: number; overdue: boolean } | null {
   const match = text.match(
     /\b(?:etr|restor\w*|back|up|complete\w*|finish\w*|until|by)\b[^0-9\n]{0,24}(\d{1,2})\s*(?:[:h.]\s*(\d{2}))?\s*(am|pm)?/i,
   );
@@ -184,17 +192,30 @@ function findEndsAt(text: string, receivedAt: number): number | null {
 
   const when = new Date(receivedAt);
   when.setHours(hours, minutes, 0, 0);
-  if (when.getTime() <= receivedAt) when.setDate(when.getDate() + 1);
-  return when.getTime();
+
+  if (when.getTime() <= receivedAt) {
+    if (/\btoday\b/i.test(text)) return { at: when.getTime(), overdue: true };
+    when.setDate(when.getDate() + 1);
+  }
+  return { at: when.getTime(), overdue: false };
 }
 
 /** First line that reads like a heading, trimmed to fit a card. */
+const EVENT_WORDS =
+  /\b(outage|interrupt|closed|closure|burst|leak|maintenance|fault|no water|no power|shedding|reduction|restor|sinkhole|flood|detour)/i;
+
 function makeTitle(text: string, kind: CityNoticeKind): string {
-  const line = text
+  const lines = text
     .split('\n')
     .map((l) => l.trim())
     // Skip decorations and bare timestamps that lead many forwards.
-    .find((l) => l.length >= 12 && /[a-z]{4}/i.test(l));
+    .filter((l) => l.length >= 12 && /[a-z]{4}/i.test(l));
+
+  // Prefer the line that describes the event over the one at the top. Utility
+  // forwards lead with a letterhead — "⚡ CITY POWER RANDBURG SDC",
+  // "Johannesburg Water" — so taking the first usable line made every draft's
+  // headline the name of the sender instead of what had happened.
+  const line = lines.find((l) => EVENT_WORDS.test(l)) ?? lines[0];
 
   const fallback: Record<CityNoticeKind, string> = {
     loadshedding: 'Load-shedding update',
@@ -234,9 +255,11 @@ export function parseForwardedNotice(
     warnings.push('No area from our list is named — this may be about somewhere else.');
   }
 
-  const endsAt = findEndsAt(body, receivedAt);
-  if (endsAt === null) {
+  const ends = findEndsAt(body, receivedAt);
+  if (ends === null) {
     warnings.push('No expected restoration time found.');
+  } else if (ends.overdue) {
+    warnings.push('The time it gives has already passed — check before publishing.');
   }
 
   return {
@@ -246,7 +269,7 @@ export function parseForwardedNotice(
     body,
     reference,
     areas,
-    endsAt,
+    endsAt: ends?.at ?? null,
     warnings,
   };
 }
