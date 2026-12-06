@@ -16,10 +16,13 @@ import EscalationsManager from '@/components/committee/EscalationsManager';
 import MembersManager from '@/components/committee/MembersManager';
 import ListingsManager from '@/components/committee/ListingsManager';
 import RequestsManager from '@/components/committee/RequestsManager';
+import CityNoticeManager from '@/components/committee/CityNoticeManager';
+import ModerationQueue from '@/components/committee/ModerationQueue';
+import AuditLogViewer from '@/components/committee/AuditLogViewer';
 import { seedNewsletter2026 } from '@/lib/data/seedFunctions';
 import { createNewsletter } from '@/lib/services/newsletterService';
 
-type Tab = 'announcement' | 'alert' | 'agm' | 'finance' | 'newsletter' | 'reports' | 'documents' | 'escalations' | 'members' | 'prospectus' | 'requests';
+type Tab = 'announcement' | 'alert' | 'city' | 'agm' | 'finance' | 'newsletter' | 'reports' | 'documents' | 'escalations' | 'members' | 'prospectus' | 'requests' | 'moderation' | 'audit';
 
 export default function CommitteePage() {
   const router = useRouter();
@@ -63,6 +66,8 @@ export default function CommitteePage() {
   const TABS: { id: Tab; label: string; icon: string }[] = [
     { id: 'announcement', label: 'Announcement', icon: '📢' },
     { id: 'alert',        label: 'Alert',        icon: '🚨' },
+    { id: 'moderation',   label: 'Moderation',   icon: '🛡️' },
+    { id: 'city',         label: 'City notices', icon: '🏙' },
     { id: 'newsletter',   label: 'Newsletter',   icon: '📰' },
     { id: 'documents',    label: 'Documents',    icon: '📁' },
     { id: 'reports',      label: 'Faults',       icon: '🛠️' },
@@ -72,6 +77,7 @@ export default function CommitteePage() {
     { id: 'requests',     label: 'Requests',     icon: '📥' },
     { id: 'agm',          label: 'AGM',          icon: '🗳' },
     { id: 'finance',      label: 'Finance',      icon: '💰' },
+    { id: 'audit',        label: 'Audit log',    icon: '🧾' },
   ];
 
   return (
@@ -219,6 +225,12 @@ export default function CommitteePage() {
           <FaultReportsManager userId={user.uid} userName={user.name} />
         )}
 
+        {/* Moderation tab — the one with a published response-time commitment */}
+        {tab === 'moderation' && <ModerationQueue userId={user.uid} userName={user.name} />}
+
+        {/* City notices tab */}
+        {tab === 'city' && <CityNoticeManager />}
+
         {/* Escalations tab */}
         {tab === 'escalations' && <EscalationsManager />}
 
@@ -276,6 +288,9 @@ export default function CommitteePage() {
             )}
           </div>
         )}
+
+        {/* Audit log tab */}
+        {tab === 'audit' && <AuditLogViewer />}
       </div>
     </div>
   );

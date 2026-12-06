@@ -12,6 +12,13 @@ import { User as FirebaseUser } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase/config';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { User } from '@/lib/types';
+import {
+  isCommitteeRole,
+  isStaffRole,
+  isSuperAdminRole,
+  normaliseRole,
+} from '@/lib/types/auth';
+import { syncPublicProfile } from '@/lib/services/userService';
 import { withTimeout } from '@/lib/utils/async';
 
 /**
@@ -83,6 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = snapshot.data();
       return {
         ...data,
+        // A role that is not one of the four we know about is not a role.
+        // Anything unrecognised reads as 'resident' from here on, so an
+        // unexpected value can never widen what someone can do.
+        role: normaliseRole(data.role),
         membershipStatus: data.membershipStatus || 'non-paying',
         canVote: data.canVote ?? false,
         canStandForOffice: data.canStandForOffice ?? false,
@@ -97,6 +108,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setDoc(doc(db, 'users', fbUser.uid), created),
         PROFILE_TIMEOUT_MS,
       );
+      // Give them a public profile too, so they appear on the leaderboard
+      // instead of silently missing from it. Never throws.
+      await syncPublicProfile(fbUser.uid, created);
     } catch (writeErr) {
       console.warn('Profile write failed (check Firestore rules):', writeErr);
     }
@@ -175,13 +189,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       error,
       isAuthenticated: !!user,
-      isAdmin:
-        user?.role === 'admin' ||
-        user?.role === 'committee' ||
-        user?.role === 'super_admin',
-      isCommittee: user?.role === 'committee' || user?.role === 'super_admin',
-      isSuperAdmin: user?.role === 'super_admin',
-      isStaff: user?.role !== 'resident' && !!user,
+      // Allowlists, not denylists. `isStaff` used to be
+      // `user?.role !== 'resident' && !!user`, which failed open: a typo, a
+      // legacy value, a null, or a role someone adds later all came back true
+      // and handed that person the committee panel.
+      isAdmin: isStaffRole(user?.role),
+      isCommittee: isCommitteeRole(user?.role),
+      isSuperAdmin: isSuperAdminRole(user?.role),
+      isStaff: isStaffRole(user?.role),
       refreshProfile,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

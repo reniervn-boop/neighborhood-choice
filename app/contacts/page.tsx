@@ -13,8 +13,12 @@ const EMERGENCY_CONTACTS = [
   { name: 'Ambulance / EMS', number: '10177', icon: '🚑' },
   { name: 'Fire Department', number: '10177', icon: '🚒' },
   { name: 'Emer-G-Med', number: '0861 50 50 50', icon: '🏥' },
-  { name: 'City Power Fault Line', number: '011 490 7516', icon: '⚡' },
-  { name: 'Johannesburg Water', number: '0860 562 874', icon: '💧' },
+  // 011 490 7484 is the number City Power itself publishes for reporting
+  // faults. This entry previously read 011 490 7516, which appears on no
+  // official City Power channel — see the note below.
+  { name: 'City Power Fault Line', number: '011 490 7484', icon: '⚡' },
+  { name: 'City Power (toll-free)', number: '0800 202 925', icon: '⚡' },
+  { name: 'Joburg Connect (City call centre)', number: '0860 562 874', icon: '💧' },
 ];
 
 const COMMITTEE_CONTACTS = [

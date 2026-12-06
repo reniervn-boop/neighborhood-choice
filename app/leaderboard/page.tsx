@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getLeaderboard } from '@/lib/services/userService';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { User } from '@/lib/types';
+import { PublicProfile } from '@/lib/types/auth';
 import Link from 'next/link';
 import AppHeader from '@/components/AppHeader';
 import LoadingScreen from '@/components/LoadingScreen';
@@ -12,7 +12,7 @@ import LoadingScreen from '@/components/LoadingScreen';
 export default function LeaderboardPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [leaderboard, setLeaderboard] = useState<User[]>([]);
+  const [leaderboard, setLeaderboard] = useState<PublicProfile[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   async function loadLeaderboard() {
@@ -157,7 +157,9 @@ export default function LeaderboardPage() {
                     {person.name}
                     {isCurrentUser && <span className="ml-1 text-xs" style={{ color: 'var(--primary)' }}>(you)</span>}
                   </p>
-                  <p className="text-xs text-gray-400">{person.unitBlock}</p>
+                  <p className="text-xs text-gray-400">
+                    {person.verified ? 'Verified resident' : 'Resident'}
+                  </p>
                 </div>
 
                 <div className="text-right flex-shrink-0">

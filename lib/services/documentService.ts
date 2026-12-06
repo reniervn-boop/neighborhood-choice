@@ -88,7 +88,7 @@ export async function publishDocument(
   let externalUrl: string | undefined;
 
   if (input.file) {
-    fileUrl = await uploadDocumentFile(input.file, id, input.onProgress);
+    fileUrl = await uploadDocumentFile(input.file, id, input.classification, input.onProgress);
     fileName = input.file.name;
     mimeType = input.file.type;
     sizeBytes = input.file.size;
@@ -134,11 +134,14 @@ const MAX_SIZE = 25 * 1024 * 1024; // 25 MB
 export function uploadDocumentFile(
   file: File,
   documentId: string,
+  classification: DocumentClassification,
   onProgress?: (pct: number) => void,
 ): Promise<string> {
+  // The classification-aware prefix is what storage.rules gates on. The legacy
+  // `documents/{id}/...` path still reads, but new uploads must carry it.
   const storageRef = ref(
     storage,
-    `documents/${documentId}/${Date.now()}_${file.name}`,
+    `documents/${classification}/${documentId}/${Date.now()}_${file.name}`,
   );
   const task = uploadBytesResumable(storageRef, file, { contentType: file.type });
 

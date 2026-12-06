@@ -1,4 +1,5 @@
 import { Report, ReportCategory, ReportSeverity, isRewardCategory } from '@/lib/types';
+import type { LifecycleReport } from '@/lib/types/reports';
 
 // ─── SLA Configuration ────────────────────────────────────────────────────────
 // Brainmap: "Escalations should automatically happen when the SLA runs out for
@@ -66,23 +67,48 @@ export function computeSlaDueAt(report: Pick<Report, 'category' | 'severity' | '
   return anchor + slaHoursFor(report.category, report.severity) * 3_600_000;
 }
 
-export type EscalationStatus = 'within_sla' | 'breached' | 'escalated' | 'resolved';
-
-/** A report is "resolved" once the council has given a reference or it's rejected. */
-function isResolved(report: Report): boolean {
-  // Reward submissions are never faults, so they never escalate.
-  return report.status === 'rejected' || !!report.councilReference || isRewardCategory(report.category);
+/** How long the responsible agency has, in whole days, rounded up. */
+export function slaDaysFor(category: ReportCategory, severity?: ReportSeverity): number {
+  return Math.max(1, Math.ceil(slaHoursFor(category, severity) / 24));
 }
 
-export function escalationStatus(report: Report, now = Date.now()): EscalationStatus {
+/** Plain-language version of the window, for resident-facing copy. */
+export function slaWindowLabel(category: ReportCategory, severity?: ReportSeverity): string {
+  const hours = slaHoursFor(category, severity);
+  if (hours < 24) return `${hours} hours`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? '1 day' : `${days} days`;
+}
+
+export type EscalationStatus = 'within_sla' | 'breached' | 'escalated' | 'resolved';
+
+/**
+ * A report counts as finished only when somebody has seen it fixed, or the
+ * committee closed it.
+ *
+ * It deliberately does NOT count a council reference number. A reference means
+ * the City has written the fault down, not that anyone has filled the hole —
+ * treating it as "resolved" is how a fault report quietly disappears, which is
+ * the exact thing this app exists to stop. Reward submissions are not faults,
+ * so they never escalate.
+ */
+export function isFinished(report: LifecycleReport): boolean {
+  return (
+    report.status === 'rejected' ||
+    typeof report.resolvedAt === 'number' ||
+    isRewardCategory(report.category)
+  );
+}
+
+export function escalationStatus(report: LifecycleReport, now = Date.now()): EscalationStatus {
+  if (isFinished(report)) return 'resolved';
   if (report.escalatedToWardAt) return 'escalated';
-  if (isResolved(report)) return 'resolved';
   const due = report.slaDueAt ?? computeSlaDueAt(report);
   return now > due ? 'breached' : 'within_sla';
 }
 
 /** Reports whose SLA has lapsed and that have NOT yet been escalated. */
-export function isEscalatable(report: Report, now = Date.now()): boolean {
+export function isEscalatable(report: LifecycleReport, now = Date.now()): boolean {
   return escalationStatus(report, now) === 'breached';
 }
 
@@ -90,4 +116,27 @@ export function isEscalatable(report: Report, now = Date.now()): boolean {
 export function hoursToBreach(report: Report, now = Date.now()): number {
   const due = report.slaDueAt ?? computeSlaDueAt(report);
   return Math.round((due - now) / 3_600_000);
+}
+
+/** Whether a still-open fault is already past the time the agency is allowed. */
+export function isOverdue(report: LifecycleReport, now = Date.now()): boolean {
+  if (isFinished(report)) return false;
+  const due = report.slaDueAt ?? computeSlaDueAt(report);
+  return now > due;
+}
+
+/**
+ * Days from logging to fixed, for a resolved report. Null when it isn't fixed.
+ * Fractions are kept so a same-day fix is not rounded up to a whole day.
+ */
+export function daysToResolve(report: LifecycleReport): number | null {
+  if (typeof report.resolvedAt !== 'number') return null;
+  return Math.max(0, (report.resolvedAt - report.createdAt) / 86_400_000);
+}
+
+/** Was it fixed inside the window the agency is supposed to work to? */
+export function resolvedWithinWindow(report: LifecycleReport): boolean | null {
+  if (typeof report.resolvedAt !== 'number') return null;
+  const due = report.slaDueAt ?? computeSlaDueAt(report);
+  return report.resolvedAt <= due;
 }

@@ -7,12 +7,53 @@ import { getPaymentConfig } from '@/lib/services/financeService';
 import { toast } from 'react-hot-toast';
 import { auth } from '@/lib/firebase/config';
 
-const METHOD_LABELS: Record<PaymentMethod, { label: string; icon: string; description: string }> = {
+/**
+ * The payment methods that actually work.
+ *
+ * `stitch` is gone. The button posted to /api/payments/stitch — a route that
+ * has never existed — then toasted "Opening Stitch Pay…" and called
+ * onSuccess(), so the donor was told their payment had started while a blank
+ * tab opened and nothing was charged. A method that cannot take money must not
+ * be offered. The type in lib/types.ts still lists it (that file is shared);
+ * anything a project has configured that is not in this list is filtered out
+ * below.
+ */
+type SupportedMethod = Exclude<PaymentMethod, 'stitch'>;
+
+const SUPPORTED_METHODS: readonly SupportedMethod[] = ['payfast', 'snapscan', 'eft'];
+
+const METHOD_LABELS: Record<SupportedMethod, { label: string; icon: string; description: string }> = {
   payfast: { label: 'PayFast', icon: '💳', description: 'Credit card, EFT, SnapScan & more' },
   snapscan: { label: 'SnapScan', icon: '📷', description: 'Scan QR code in the SnapScan app' },
-  stitch: { label: 'Stitch Pay', icon: '🏦', description: 'Instant EFT via banking app' },
   eft: { label: 'Manual EFT', icon: '📋', description: 'Transfer directly to our bank account' },
 };
+
+function isSupported(method: PaymentMethod): method is SupportedMethod {
+  return (SUPPORTED_METHODS as readonly PaymentMethod[]).includes(method);
+}
+
+/**
+ * Which PayFast to post to.
+ *
+ * This was hardcoded to the sandbox host with a `// switch to live in prod`
+ * comment next to it, which nobody ever did — so every card donation this app
+ * has ever taken went to PayFast's test environment and no money reached the
+ * Association. It is an env var now, and it defaults to sandbox: if the
+ * deployment has not said it is live, the safe assumption is that it is not,
+ * and the sheet says so out loud rather than pretending.
+ *
+ * Set NEXT_PUBLIC_PAYFAST_MODE=live once the live merchant credentials are in
+ * place on the project's paymentConfig.
+ */
+const PAYFAST_ENDPOINTS: Record<'sandbox' | 'live', string> = {
+  sandbox: 'https://sandbox.payfast.co.za/eng/process',
+  live: 'https://www.payfast.co.za/eng/process',
+};
+
+const PAYFAST_MODE: 'sandbox' | 'live' =
+  process.env.NEXT_PUBLIC_PAYFAST_MODE === 'live' ? 'live' : 'sandbox';
+
+const IS_SANDBOX = PAYFAST_MODE === 'sandbox';
 
 const PRESET_AMOUNTS = [100, 250, 500, 1000];
 
@@ -30,7 +71,7 @@ export default function PaymentMethodSheet({
   onSuccess,
 }: Props) {
   const [amountRand, setAmountRand] = useState<string>('');
-  const [method, setMethod] = useState<PaymentMethod | null>(null);
+  const [method, setMethod] = useState<SupportedMethod | null>(null);
   const [anonymous, setAnonymous] = useState(false);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'amount' | 'method' | 'eft'>('amount');
@@ -38,6 +79,9 @@ export default function PaymentMethodSheet({
 
   const cents = Math.round(parseFloat(amountRand || '0') * 100);
   const isValidAmount = cents >= 100;
+
+  /** Drop anything the project has configured that this sheet cannot honour. */
+  const availableMethods = project.paymentMethods.filter(isSupported);
 
   const handleProceed = async () => {
     if (!method || !isValidAmount) return;
@@ -96,7 +140,7 @@ export default function PaymentMethodSheet({
         // Build PayFast form and submit
         const form = document.createElement('form');
         form.method = 'POST';
-        form.action = 'https://sandbox.payfast.co.za/eng/process'; // switch to live in prod
+        form.action = PAYFAST_ENDPOINTS[PAYFAST_MODE];
         Object.entries(config).forEach(([k, v]) => {
           const input = document.createElement('input');
           input.type = 'hidden';
@@ -106,15 +150,6 @@ export default function PaymentMethodSheet({
         });
         document.body.appendChild(form);
         form.submit();
-        return;
-      }
-
-      // Stitch — open redirect URL
-      if (method === 'stitch') {
-        window.open(`/api/payments/stitch?donationId=${data.id}&amount=${cents}`, '_blank');
-        toast.success('Opening Stitch Pay…');
-        onSuccess?.();
-        onClose();
         return;
       }
     } catch {
@@ -251,7 +286,38 @@ export default function PaymentMethodSheet({
                 Payment method
               </p>
 
-              {project.paymentMethods.map((m) => {
+              {/*
+                Say it plainly. A donor who thinks they have given R500 to the
+                street lights and has not is worse than a donor who cannot give
+                at all.
+              */}
+              {IS_SANDBOX && availableMethods.includes('payfast') && (
+                <div className="rounded-xl p-4 border border-amber-300 bg-amber-50">
+                  <p className="text-sm font-bold text-amber-900">
+                    Card payments are in test mode
+                  </p>
+                  <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                    PayFast is pointed at its test system, so a card payment will look
+                    like it worked but <span className="font-bold">no money will move</span>{' '}
+                    and the Association will not receive anything. Use Manual EFT if you
+                    want to donate for real, or speak to the Treasurer.
+                  </p>
+                </div>
+              )}
+
+              {availableMethods.length === 0 && (
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
+                  <p className="text-sm font-bold text-gray-900">
+                    No payment method is set up for this project
+                  </p>
+                  <p className="text-xs text-gray-600 mt-1 leading-relaxed">
+                    The committee still has to add one. Please come back later, or
+                    speak to the Treasurer.
+                  </p>
+                </div>
+              )}
+
+              {availableMethods.map((m) => {
                 const info = METHOD_LABELS[m];
                 return (
                   <button
@@ -283,7 +349,11 @@ export default function PaymentMethodSheet({
                 className="w-full text-white font-bold py-3.5 rounded-xl text-sm disabled:opacity-50"
                 style={{ backgroundColor: 'var(--primary)' }}
               >
-                {loading ? 'Processing…' : `Pay ${formatZAR(cents)} via ${method ? METHOD_LABELS[method].label : '…'}`}
+                {loading
+                  ? 'Processing…'
+                  : method === 'payfast' && IS_SANDBOX
+                    ? `Test payment of ${formatZAR(cents)} — no money moves`
+                    : `Pay ${formatZAR(cents)} via ${method ? METHOD_LABELS[method].label : '…'}`}
               </button>
             </>
           )}

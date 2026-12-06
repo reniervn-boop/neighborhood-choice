@@ -2,68 +2,233 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import {
   formatEmailBody,
+  formatEmailHtml,
   formatEmailSubject,
   getAuthorityForCategory,
   ReportSummary,
 } from '@/lib/services/municipalityService';
 import { ReportCategory } from '@/lib/types';
-import { verifyRequest } from '@/lib/server/verifyIdToken';
-
-// Lazily initialise so the build doesn't fail when RESEND_API_KEY isn't set
-let resend: import('resend').Resend | null = null;
-function getResend() {
-  if (!resend) resend = new Resend(process.env.RESEND_API_KEY ?? 'not_configured');
-  return resend;
-}
+import { bearerToken, verifyRequest } from '@/lib/server/verifyIdToken';
+import {
+  restCreateDoc,
+  restGetDoc,
+  restPatchDoc,
+  type Decoded,
+} from '@/lib/server/firestoreRest';
 
 /**
  * POST /api/submit-to-municipality
  *
- * Sends a report via email to the relevant Johannesburg municipality.
- * Requires RESEND_API_KEY + RESEND_FROM_EMAIL in .env.local.
+ * Sends a fault report by email to the responsible City of Johannesburg agency,
+ * from the Association's own address.
  *
- * Body: { report: ReportSummary, authorityId?: string }
+ * That last clause is the whole security problem. This route speaks for SX7RA to
+ * the City, so four things had to change:
  *
- * Requires a Firebase ID token: this route sends mail from the Association's
- * own address to City of Johannesburg departments, so leaving it open would
- * hand anyone on the internet a spam relay wearing SX7RA's name.
+ *  1. **Staff only.** It used to accept any signed-in resident. Now the caller's
+ *     `users/{uid}` document is read with their own ID token and must carry a
+ *     committee or admin role, and their email must be verified. A resident who
+ *     wants faster action still has the mailto and dialer paths on their own
+ *     report — those go out under their own name, which is the point.
+ *  2. **The report comes from the database, not the request.** The body carries
+ *     a report *id*; the route reads the document. Previously the body was
+ *     mailed wholesale, so anyone with a login could make the City receive a
+ *     fabricated fault on SX7RA letterhead.
+ *  3. **Escaped before interpolation.** The title, description and address a
+ *     resident typed used to be dropped straight into the HTML body.
+ *  4. **Rate limited.** Ten sends an hour per user, counted in Firestore. There
+ *     was no limit of any kind anywhere in this codebase.
  */
+
+// Lazily initialise so the build doesn't fail when RESEND_API_KEY isn't set
+let resend: Resend | null = null;
+function getResend(): Resend {
+  if (!resend) resend = new Resend(process.env.RESEND_API_KEY ?? 'not_configured');
+  return resend;
+}
+
+const STAFF_ROLES = ['committee', 'admin', 'super_admin'];
+
+/** Sends allowed per user per window. */
+const RATE_LIMIT = 10;
+const RATE_WINDOW_MS = 3_600_000;
+
+function asString(value: Decoded | undefined): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function asNumber(value: Decoded | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Build the email payload from the stored document. Returns null when the
+ * document is not a usable fault report — better to refuse than to mail the
+ * City something half-formed.
+ */
+function toSummary(
+  id: string,
+  data: Record<string, Decoded>,
+): { summary: ReportSummary; category: ReportCategory } | null {
+  const location = data.location;
+  if (typeof location !== 'object' || location === null || Array.isArray(location)) return null;
+  const lat = asNumber(location.lat);
+  const lng = asNumber(location.lng);
+  const category = asString(data.category);
+  const title = asString(data.title);
+  const createdAt = asNumber(data.createdAt);
+
+  if (lat === null || lng === null || !category || !title) return null;
+
+  const photos = Array.isArray(data.photos)
+    ? data.photos.filter((p): p is string => typeof p === 'string')
+    : [];
+
+  return {
+    category: category as ReportCategory,
+    summary: {
+      id,
+      title,
+      description: asString(data.description),
+      category: category as ReportCategory,
+      location: { lat, lng, address: asString(location.address) },
+      photos,
+      createdAt: createdAt ?? Date.now(),
+    },
+  };
+}
+
+/**
+ * Fixed-window counter on `rateLimits/{uid}`, written with the caller's own
+ * token. It stops a runaway loop or a frustrated committee member mailing the
+ * City four hundred times; it is not a defence against a determined insider,
+ * who could reset their own counter. That needs a service account, which this
+ * project does not have — noted in HANDOFF-A5.md.
+ */
+async function overRateLimit(uid: string, idToken: string, now: number): Promise<boolean> {
+  const path = `rateLimits/${uid}`;
+  const existing = await restGetDoc(path, idToken);
+  const windowStart = asNumber(existing.data?.municipalityWindowStart) ?? 0;
+  const count = asNumber(existing.data?.municipalityCount) ?? 0;
+
+  const sameWindow = now - windowStart < RATE_WINDOW_MS;
+  if (sameWindow && count >= RATE_LIMIT) return true;
+
+  await restPatchDoc(
+    path,
+    {
+      municipalityWindowStart: sameWindow ? windowStart : now,
+      municipalityCount: sameWindow ? count + 1 : 1,
+      municipalityLastAt: now,
+    },
+    idToken,
+  );
+  return false;
+}
+
 export async function POST(request: NextRequest) {
-  const user = await verifyRequest(request);
-  if (!user) {
+  const idToken = bearerToken(request);
+  const user = idToken ? await verifyRequest(request) : null;
+  if (!user || !idToken) {
     return NextResponse.json(
-      { error: 'You must be signed in to submit a report to the municipality.' },
+      { error: 'You must be signed in to send a report to the City.' },
       { status: 401 },
     );
   }
 
+  if (!user.emailVerified) {
+    return NextResponse.json(
+      { error: 'Verify your email address before sending anything to the City.' },
+      { status: 403 },
+    );
+  }
+
+  // ── Staff only ────────────────────────────────────────────────────────────
+  const profile = await restGetDoc(`users/${user.uid}`, idToken);
+  const role = asString(profile.data?.role);
+  if (!STAFF_ROLES.includes(role)) {
+    return NextResponse.json(
+      {
+        error:
+          'Only the committee can send a report to the City from the Association address. You can still email or phone them yourself from your report.',
+      },
+      { status: 403 },
+    );
+  }
+
+  // ── Which report? ─────────────────────────────────────────────────────────
+  let reportId = '';
   try {
-    const { report } = (await request.json()) as { report: ReportSummary };
+    const body = (await request.json()) as {
+      reportId?: unknown;
+      // Legacy shape: the whole report object. Only its id is trusted now.
+      report?: { id?: unknown };
+    };
+    if (typeof body.reportId === 'string') reportId = body.reportId.trim();
+    else if (typeof body.report?.id === 'string') reportId = body.report.id.trim();
+  } catch {
+    return NextResponse.json({ error: 'Could not read the request.' }, { status: 400 });
+  }
 
-    if (!report?.category) {
-      return NextResponse.json({ error: 'Missing report data' }, { status: 400 });
-    }
+  if (!reportId || !/^[A-Za-z0-9_-]{1,128}$/.test(reportId)) {
+    return NextResponse.json({ error: 'A valid reportId is required.' }, { status: 400 });
+  }
 
-    const authority = getAuthorityForCategory(report.category as ReportCategory);
+  // ── Rate limit ────────────────────────────────────────────────────────────
+  const now = Date.now();
+  if (await overRateLimit(user.uid, idToken, now)) {
+    return NextResponse.json(
+      {
+        error: `That is ${RATE_LIMIT} reports sent to the City in the last hour. Give it an hour before sending more.`,
+      },
+      { status: 429 },
+    );
+  }
 
-    if (authority.method !== 'email' || !authority.email) {
-      return NextResponse.json(
-        { error: 'This authority does not accept email submissions', authority: authority.id },
-        { status: 400 }
-      );
-    }
+  // ── Read the report from the database, never from the body ───────────────
+  const stored = await restGetDoc(`reports/${reportId}`, idToken);
+  if (!stored.ok) {
+    return NextResponse.json(
+      { error: 'Could not read that report from the database.' },
+      { status: 502 },
+    );
+  }
+  if (!stored.data) {
+    return NextResponse.json({ error: 'That report does not exist.' }, { status: 404 });
+  }
 
-    const fromEmail = process.env.RESEND_FROM_EMAIL ?? 'reports@resend.dev';
-    const subject = formatEmailSubject(report);
-    const bodyText = formatEmailBody(report, authority);
+  const parsed = toSummary(reportId, stored.data);
+  if (!parsed) {
+    return NextResponse.json(
+      { error: 'That report is missing a category, a title or a location, so it was not sent.' },
+      { status: 422 },
+    );
+  }
 
-    // Build HTML version
-    const bodyHtml = `<pre style="font-family: monospace; white-space: pre-wrap;">${bodyText}</pre>`;
+  const authority = getAuthorityForCategory(parsed.category);
+  if (authority.method !== 'email' || !authority.email) {
+    return NextResponse.json(
+      { error: 'This agency does not take fault reports by email.', authority: authority.id },
+      { status: 400 },
+    );
+  }
 
+  if (!process.env.RESEND_API_KEY) {
+    return NextResponse.json(
+      { error: 'Email sending is not set up on this deployment.' },
+      { status: 503 },
+    );
+  }
+
+  const fromEmail = process.env.RESEND_FROM_EMAIL ?? 'reports@resend.dev';
+  const subject = formatEmailSubject(parsed.summary);
+  const bodyText = formatEmailBody(parsed.summary, authority);
+  const bodyHtml = formatEmailHtml(parsed.summary, authority);
+
+  try {
     const { data, error } = await getResend().emails.send({
       from: fromEmail,
       to: [authority.email],
-      // CC the app's own address for tracking (optional — configure in env)
       ...(process.env.RESEND_CC_EMAIL ? { cc: [process.env.RESEND_CC_EMAIL] } : {}),
       subject,
       text: bodyText,
@@ -72,12 +237,65 @@ export async function POST(request: NextRequest) {
 
     if (error) {
       console.error('[submit-to-municipality] Resend error:', error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: error.message }, { status: 502 });
+    }
+
+    // ── Close the loop for the resident ───────────────────────────────────
+    //
+    // The whole point of this round: the person who logged the fault must be
+    // able to see that it went to the City, and when. All three writes go
+    // through the REST API as the committee member who pressed the button, so
+    // the security rules are the same ones the app runs under. None of them may
+    // fail the send — the email has already gone out.
+    const sentAt = Date.now();
+    const timelineNote = `Sent to ${authority.name} on ${new Date(sentAt).toLocaleDateString(
+      'en-ZA',
+      { day: 'numeric', month: 'long', year: 'numeric' },
+    )}. We are waiting for their reference number.`;
+
+    await restPatchDoc(
+      `reports/${reportId}`,
+      {
+        status: 'submitted_to_jra',
+        sentToAgencyAt: sentAt,
+        ...(data?.id ? { lastAgencyEmailId: data.id } : {}),
+      },
+      idToken,
+    );
+
+    await restCreateDoc(
+      'reportEvents',
+      {
+        reportId,
+        type: 'sent_to_agency',
+        note: timelineNote,
+        actorRole: 'committee',
+        createdAt: sentAt,
+      },
+      idToken,
+    );
+
+    const reporterId = asString(stored.data.userId);
+    if (reporterId) {
+      await restCreateDoc(
+        'notificationQueue',
+        {
+          uid: reporterId,
+          title: `Your report went to ${authority.shortName}`,
+          body: 'We are waiting for their reference number.',
+          url: `/reports/${reportId}`,
+          status: 'queued',
+          attempts: 0,
+          createdAt: sentAt,
+        },
+        idToken,
+      );
     }
 
     return NextResponse.json({
       success: true,
       emailId: data?.id,
+      reportId,
       authority: authority.id,
       authorityName: authority.name,
       emailTo: authority.email,
@@ -85,6 +303,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     console.error('[submit-to-municipality] Unexpected error:', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Could not send the email.' }, { status: 500 });
   }
 }

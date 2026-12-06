@@ -1,0 +1,259 @@
+// ─── City layer types ─────────────────────────────────────────────────────────
+// Load-shedding for this suburb's block, committee-posted outage notices, and
+// the City services hub.
+//
+// `lib/types.ts` is shared and must not be edited, so everything the city layer
+// introduces lives here (BUILD-CONTRACT rule 5).
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Committee-managed city notices  →  Firestore `cityNotices/{id}`
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** What the notice is about. Drives the icon and the plain-language label. */
+export type CityNoticeKind = 'loadshedding' | 'power' | 'water' | 'roads';
+
+/**
+ * How loudly to shout.
+ * `info`    — good to know (planned work next week)
+ * `warning` — affects you today (water off until 18:00)
+ * `critical`— act now (no water, tankers at the shops)
+ */
+export type CityNoticeSeverity = 'info' | 'warning' | 'critical';
+
+/**
+ * A notice a committee member posted, as stored.
+ *
+ * Timestamps are epoch milliseconds throughout — the rest of this codebase
+ * stores numbers rather than Firestore Timestamps, and mixing the two is how
+ * you end up with `.toMillis is not a function` in production.
+ */
+export interface CityNotice {
+  id: string;
+  kind: CityNoticeKind;
+  title: string;
+  body: string;
+  severity: CityNoticeSeverity;
+  /** When the interruption starts. */
+  startsAt: number;
+  /** When it is expected back. `null` means "nobody has said". */
+  endsAt: number | null;
+  /** Where this came from, e.g. "Joburg Water ref 12345" or "City Power SMS". */
+  source: string;
+  /** uid of the committee member who posted it. */
+  createdBy: string;
+  createdAt: number;
+  /**
+   * When this notice stops being shown to residents.
+   *
+   * Staleness is this app's existing disease: a six-month-old noticeboard is
+   * why nobody comes back. Every notice therefore carries a hard expiry and
+   * the reads filter on it, so nothing can linger because somebody forgot to
+   * tidy up.
+   */
+  expiresAt: number;
+  /** Which adapter produced it — `committee` for hand-posted notices. */
+  feedId: string;
+}
+
+/** A notice before it has an id or server-side fields. */
+export type CityNoticeDraft = Omit<CityNotice, 'id' | 'createdAt' | 'feedId'> & {
+  feedId?: string;
+};
+
+/** What the committee form collects. Everything else is derived. */
+export interface CityNoticeInput {
+  kind: CityNoticeKind;
+  title: string;
+  body: string;
+  severity: CityNoticeSeverity;
+  startsAt: number;
+  endsAt: number | null;
+  source: string;
+  createdBy: string;
+  /** Hours after `endsAt` (or after posting) before the notice disappears. */
+  keepForHours?: number;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Load-shedding
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** One stretch of time the power is scheduled to be off. */
+export interface LoadSheddingSlot {
+  /** Epoch ms. */
+  start: number;
+  /** Epoch ms. */
+  end: number;
+  /** What ESP called it, e.g. "Stage 2" or "Load Reduction". */
+  note: string;
+}
+
+/**
+ * The block's standing pattern for one stage on one day, passed through from
+ * ESP exactly as it sends it.
+ *
+ * This is NOT interpreted. ESP's `events` list already has the current stage
+ * applied and is what drives "off now" and "next slot"; this is only the
+ * reference table, labelled with ESP's own stage name, for the resident who
+ * wants to see the whole week. Working out which stages are cumulative is
+ * exactly the kind of guess that produces a wrong time, so we do not make it.
+ */
+export interface SchedulePatternStage {
+  /** ESP's label, e.g. "Stage 2" or "Load Reduction". */
+  stageName: string;
+  slots: LoadSheddingSlot[];
+}
+
+/** One day of the block's standing pattern. */
+export interface SchedulePatternDay {
+  /** ISO date, e.g. "2026-12-08". */
+  date: string;
+  /** e.g. "Tuesday". */
+  dayName: string;
+  byStage: SchedulePatternStage[];
+}
+
+/** A stage reading for one authority (national Eskom, or a municipality). */
+export interface StageReading {
+  /** e.g. "Eskom", "Cape Town". */
+  name: string;
+  /** 0 means no load-shedding. */
+  stage: number;
+  /** Epoch ms when the stage last changed, or null if not supplied. */
+  updatedAt: number | null;
+}
+
+/**
+ * Why there is no schedule to show.
+ *
+ * This is deliberately a closed set rather than a free-text string: every
+ * branch forces a specific, honest sentence in the UI. A wrong load-shedding
+ * time is worse than no load-shedding time, so "we don't know" has to be as
+ * easy to render as "stage 4 at 18:00".
+ */
+export type LoadSheddingProblem =
+  /** No `ESKOMSEPUSH_API_KEY` on the server. */
+  | 'no-api-key'
+  /** Key present but the committee has not filled in the block yet. */
+  | 'no-area-configured'
+  /** The API rejected the key (expired, disabled, wrong value). */
+  | 'key-rejected'
+  /** Daily API credits exhausted and nothing cached to fall back on. */
+  | 'quota-exhausted'
+  /** Network or API failure. */
+  | 'unreachable';
+
+/** Everything the screen needs, in one shape. */
+export interface LoadSheddingView {
+  /**
+   * `ok`      — real data, safe to show times.
+   * `problem` — show the honest explanation in `problem`, never a schedule.
+   */
+  status: 'ok' | 'problem';
+  problem: LoadSheddingProblem | null;
+  /** National (Eskom) stage. */
+  national: StageReading | null;
+  /** Municipal override, when one is configured and present. */
+  municipal: StageReading | null;
+  /** The stage that actually applies here — municipal wins over national. */
+  effectiveStage: number | null;
+  /** ESP's name for this block's schedule, e.g. "Eskom Direct Block 10". */
+  scheduleName: string | null;
+  /** The slot happening right now, if the power is off. */
+  offNow: LoadSheddingSlot | null;
+  /** The next slot that has not started yet. */
+  nextSlot: LoadSheddingSlot | null;
+  /** Slots falling on today's date in South Africa. */
+  today: LoadSheddingSlot[];
+  /** Slots falling on tomorrow's date in South Africa. */
+  tomorrow: LoadSheddingSlot[];
+  /** The block's standing pattern, as ESP sends it. Reference only. */
+  pattern: SchedulePatternDay[];
+  /** Epoch ms the upstream data was fetched. */
+  fetchedAt: number;
+  /** True when served from cache because a live call was skipped or failed. */
+  cached: boolean;
+  /** API credits left today, from ESP's rate-limit headers. */
+  quotaRemaining: number | null;
+  /**
+   * The municipality keys ESP returned on `/status`.
+   *
+   * ESP documents only `eskom` and `capetown`; the rest are discovered at
+   * runtime. Surfacing them is how the committee finds the right value for
+   * `LOADSHEDDING.municipalityKey` without guessing.
+   */
+  availableMunicipalityKeys: string[];
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Area lookup (one-off, committee only)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** An ESP area, as returned by the search and nearby lookups. */
+export interface EspArea {
+  id: string;
+  name: string;
+  municipality: string;
+  province: string;
+}
+
+/** A schedule attached to an area. */
+export interface EspSchedule {
+  id: string;
+  /** `loadshedding` or `load_reduction`. */
+  type: string;
+  autoEnabled: boolean;
+}
+
+/** The result of looking an area up, with its schedules resolved. */
+export interface AreaLookupResult {
+  areas: EspArea[];
+  /** Schedules for the area that was asked about by id, if one was. */
+  schedules: EspSchedule[];
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// City services hub
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** One way of reaching an entity: a phone, a WhatsApp, an email or a link. */
+export interface UtilityContact {
+  /** Stable key, used for React keys and analytics. */
+  id: string;
+  /** e.g. "City Power". */
+  name: string;
+  /** What they actually fix, in plain language. */
+  handles: string;
+  /** Display form, e.g. "011 490 7516". `null` when we have no verified number. */
+  phone: string | null;
+  /** Extra guidance shown under the number, e.g. "press 5 for roads". */
+  phoneNote?: string;
+  /** WhatsApp number in international form for wa.me, e.g. "27827791361". */
+  whatsapp: string | null;
+  email: string | null;
+  /** Self-service portal or fault-logging page. */
+  portalUrl: string | null;
+  portalLabel?: string;
+  /** Emoji marker — this codebase already uses emoji for category icons. */
+  icon: string;
+}
+
+/** One step in the "how to actually get this fixed" playbook. */
+export interface FixItStep {
+  heading: string;
+  body: string;
+}
+
+/** The playbook for one kind of fault. */
+export interface FixItPlaybook {
+  id: string;
+  /** e.g. "No power and it is not load-shedding". */
+  title: string;
+  icon: string;
+  steps: FixItStep[];
+  /**
+   * What the City says it should take. `null` where we have not been able to
+   * verify an official commitment — we do not make one up.
+   */
+  expected: string | null;
+}

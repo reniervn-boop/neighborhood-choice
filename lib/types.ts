@@ -157,7 +157,12 @@ export interface User {
   /** Legacy field — same as cell */
   phone?: string;
   name: string;
+  /** @deprecated Estate/complex language. Use `streetAddress` — Sundowner Ext 7 is an open suburb of freestanding houses. */
   unitBlock: string;
+  /** Street address, e.g. "14 Hornbill Street". Replaces unitBlock. */
+  streetAddress?: string;
+  /** When the resident accepted the privacy notice (POPIA), epoch millis. */
+  popiaConsentAt?: number;
   /** Suburb / estate name shown on profile */
   suburb?: string;
   /** ERF / stand number for AGM vote dedup */
@@ -296,15 +301,10 @@ export type BadgeTrigger =
 
 // ─── Admin ────────────────────────────────────────────────────────────────────
 
-export interface AdminAction {
-  id: string;
-  adminId: string;
-  action: 'approved_report' | 'rejected_report' | 'awarded_badge' | 'sent_newsletter';
-  reportId?: string;
-  targetUserId?: string;
-  timestamp: number;
-  notes?: string;
-}
+// `AdminAction` lives in `lib/types/auth.ts` now, and is the shape actually
+// written to the `adminActions` collection. The version that used to sit here
+// had no callers and a different field set, so importing the wrong one was a
+// trap waiting to happen.
 
 export interface JRASubmission {
   id: string;

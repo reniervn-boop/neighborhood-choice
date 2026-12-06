@@ -16,6 +16,8 @@
   /* ── Brand black ── */
   --sx-black:          #060709;
   --sx-black-soft:     #131315;
+  /* Modal/sheet scrim. Explicit rather than `bg-brand-black/60`. */
+  --sx-black-scrim:    rgba(6,7,9,0.60);
   --sx-ink:            #060709;
 
   /* ── Neutrals ── */
@@ -44,6 +46,20 @@
   --sx-alert-info:     #1565C0;  --sx-alert-info-bg:     #E3F2FD;
   --sx-alert-warning:  #E65100;  --sx-alert-warning-bg:  #FFF3E0;
   --sx-alert-critical: #C62828;  --sx-alert-critical-bg: #FFEBEE;
+
+  /*
+   * Hairlines for the tinted cards.
+   *
+   * Written out at the alpha they need rather than relying on a `/25` utility
+   * modifier: Tailwind v4 cannot do alpha arithmetic on a theme colour whose
+   * value is a var(), and it drops the modifier SILENTLY — `border-warn/25`
+   * compiled to a full-strength orange rule. Any token meant to be used at
+   * partial opacity has to carry that opacity itself.
+   */
+  --sx-alert-info-line:     rgba(21,101,192,0.25);
+  --sx-alert-warning-line:  rgba(230,81,0,0.25);
+  --sx-alert-critical-line: rgba(198,40,40,0.25);
+  --sx-success-line:        rgba(46,125,50,0.22);
 
   /* ── Halloween / seasonal ── */
   --sx-halloween:        #FF6B00;
@@ -86,8 +102,11 @@
   --font-mono:    var(--font-geist-mono), ui-monospace, 'SF Mono', monospace;
   --font-spooky:  var(--font-creepster), 'Anton', sans-serif;
 
-  /* Type scale */
-  --text-2xs:    0.625rem;
+  /* Type scale.
+     The two sizes Tailwind does not ship carry the --sx- prefix so the
+     @theme bridge below can reference them by a name that cannot collide
+     with the Tailwind theme variable it defines. */
+  --sx-text-2xs: 0.625rem;
   --text-xs:     0.75rem;
   --text-sm:     0.875rem;
   --text-base:   1rem;
@@ -95,7 +114,7 @@
   --text-xl:     1.25rem;
   --text-2xl:    1.5rem;
   --text-3xl:    1.875rem;
-  --text-display:2.75rem;
+  --sx-text-display: 2.75rem;
 
   /* Weights */
   --fw-regular:  400;
@@ -142,7 +161,7 @@
   --radius-md:    0.75rem;
   --radius-lg:    1rem;
   --radius-xl:    1.5rem;
-  --radius-sheet: 1.5rem;
+  --sx-radius-sheet: 1.5rem;
   --radius-pill:  9999px;
 
   /* Elevation */
@@ -150,8 +169,13 @@
   --shadow-sm:    0 1px 3px rgba(6,7,9,0.08), 0 1px 2px rgba(6,7,9,0.04);
   --shadow-md:    0 4px 12px rgba(6,7,9,0.10);
   --shadow-lg:    0 10px 25px rgba(6,7,9,0.15);
-  --shadow-brand: 0 12px 30px rgba(6,7,9,0.40);
-  --shadow-fab:   0 6px 16px rgba(213,32,39,0.35);
+  --sx-shadow-brand: 0 12px 30px rgba(6,7,9,0.40);
+  --sx-shadow-fab:   0 6px 16px rgba(213,32,39,0.35);
+  /* Back-compat aliases — the old names are still referenced by a handful of
+     inline styles that have not been migrated to the utilities yet. */
+  --shadow-brand: var(--sx-shadow-brand);
+  --shadow-fab:   var(--sx-shadow-fab);
+  --radius-sheet: var(--sx-radius-sheet);
 
   /* Borders */
   --border-width:  1px;
@@ -166,12 +190,161 @@
   --press-scale: 0.98;
 }
 
+/* ════════════════════════════════════════════════════════════════════════════
+   SX7RA — ACCESSIBILITY TOKENS
+   ════════════════════════════════════════════════════════════════════════════ */
+:root {
+  /*
+   * Brand red (#D52027) on brand black (#060709) measures 3.90:1 — under the
+   * 4.5:1 WCAG AA floor for normal text, and the bottom nav, the desktop
+   * sidebar and every red-on-black label were using it. --sx-red-light
+   * (#E8353C) on the same black measures 4.80:1 and is already a brand token,
+   * so no new colour enters the palette. Use --on-black-red for ANY red text
+   * or red icon sitting on --brand-black. Keep --primary for red on white
+   * (#D52027 on white is 4.19:1 — fine for the large/bold display text and
+   * icons it is used for, and it is what the logo's "7" glyph actually is).
+   */
+  --on-black-red: var(--sx-red-light);
+
+  /*
+   * Keyboard focus. 29 form controls in this app carry `focus:outline-none`
+   * with nothing put back, which leaves a keyboard or switch-control user with
+   * no idea where they are. The global :focus-visible rule further down puts a
+   * ring back on everything; this is its colour. #E8353C clears 3:1 against
+   * both white (4.19:1) and brand black (4.80:1), so one ring colour works on
+   * every surface in the app.
+   */
+  --focus-ring:       var(--sx-red-light);
+  --focus-ring-width: 2px;
+  --focus-ring-gap:   2px;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   SX7RA — TAILWIND THEME BRIDGE
+   ────────────────────────────────────────────────────────────────────────────
+   The ~110 tokens above were defined and then never reachable: only five were
+   exposed to Tailwind, so every component that needed a brand colour, radius
+   or type size reached for `style={{}}` instead — 499 inline style props and
+   432 hardcoded hex values across 65 of 67 component files. Everything below
+   turns a token into a utility class, so `bg-surface-card`, `text-strong`,
+   `border-hairline`, `rounded-card`, `text-2xs`, `shadow-card` and
+   `min-h-tap` all exist and the inline styles can go.
+
+   Naming rule: NEVER reuse a name Tailwind already ships (shadow-sm, rounded-lg,
+   text-sm, ease-out…). Redefining those would silently restyle every file in
+   the repo, including the ones other agents are editing right now. Where a
+   token collides, it is exposed under an SX7RA-specific name instead
+   (--radius-card, not --radius-lg; --shadow-card, not --shadow-sm).
+
+   One more trap, found the hard way: do NOT put colours in `@theme inline`.
+   Inline resolves a token to its text at build time, and when that text is a
+   `var(...)` Tailwind cannot do alpha arithmetic on it, so it silently DROPS
+   the opacity modifier — `bg-brand-black/60` compiled to a fully opaque black
+   and turned the bottom sheet's scrim into a blank black page. Only the font
+   families stay inline (Next.js injects those as variables of their own);
+   everything else is a plain `@theme` so `/60`, `/25` and `/10` work.
+   ════════════════════════════════════════════════════════════════════════════ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-anton);
+}
+
+@theme {
+  /* ── Page / legacy ── */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  /* ── Brand ── */
+  --color-primary:       var(--sx-red);
+  --color-primary-press: var(--sx-red-dark);
+  --color-primary-light: var(--sx-red-light);
+  --color-primary-bg:    var(--sx-red-bg);
+  --color-primary-tint:  var(--sx-red-tint-12);
+  --color-primary-tint-strong: var(--sx-red-tint-20);
+  --color-brand-black:      var(--sx-black);
+  --color-brand-black-soft: var(--sx-black-soft);
+
+  /* ── Surfaces ── */
+  --color-scrim:         var(--sx-black-scrim);
+  --color-surface-card:  var(--surface-card);
+  --color-surface-page:  var(--sx-paper);
+  --color-surface-brand: var(--surface-brand);
+  --color-surface-sunken: var(--sx-gray-100);
+
+  /* ── Text ── */
+  --color-strong:         var(--text-strong);
+  --color-body:           var(--text-body);
+  --color-muted:          var(--text-muted);
+  --color-on-brand:       var(--on-brand);
+  --color-on-brand-muted: var(--on-brand-muted);
+  --color-on-black-red:   var(--on-black-red);
+
+  /* ── Lines ── */
+  --color-hairline: var(--border-hairline);
+
+  /* ── Semantic / severity ── */
+  --color-info:        var(--sx-alert-info);
+  --color-info-bg:     var(--sx-alert-info-bg);
+  --color-warn:        var(--sx-alert-warning);
+  --color-warn-bg:     var(--sx-alert-warning-bg);
+  --color-critical:    var(--sx-alert-critical);
+  --color-critical-bg: var(--sx-alert-critical-bg);
+  --color-good:        var(--sx-success);
+  --color-good-bg:     var(--sx-success-bg);
+  --color-info-line:     var(--sx-alert-info-line);
+  --color-warn-line:     var(--sx-alert-warning-line);
+  --color-critical-line: var(--sx-alert-critical-line);
+  --color-good-line:     var(--sx-success-line);
+
+  /* ── Category accents ── */
+  --color-cat-security:    var(--sx-security);
+  --color-cat-security-bg: var(--sx-security-bg);
+  --color-cat-maintenance:    var(--sx-maintenance);
+  --color-cat-maintenance-bg: var(--sx-maintenance-bg);
+  --color-cat-event:    var(--sx-event);
+  --color-cat-event-bg: var(--sx-event-bg);
+  --color-cat-finance:    var(--sx-finance);
+  --color-cat-finance-bg: var(--sx-finance-bg);
+  --color-cat-general:    var(--sx-general);
+  --color-cat-general-bg: var(--sx-general-bg);
+  --color-cat-governance:    var(--sx-governance);
+  --color-cat-governance-bg: var(--sx-governance-bg);
+
+  /* ── Seasonal (Halloween skin only) ── */
+  --color-halloween:        var(--sx-halloween);
+  --color-halloween-ground: var(--sx-halloween-ground);
+
+  /* ── Focus ── */
+  --color-focus: var(--focus-ring);
+
+  /* ── Radii (SX7RA names — Tailwind's own rounded-* scale is untouched) ── */
+  --radius-tile:  var(--radius-md);
+  --radius-card:  var(--radius-lg);
+  --radius-sheet: var(--sx-radius-sheet);
+  --radius-field: var(--radius-md);
+  --radius-chip:  var(--radius-pill);
+
+  /* ── Spacing (named, additive to Tailwind's numeric scale) ── */
+  --spacing-gutter: var(--space-4);
+  --spacing-tap:    var(--tap-target);
+
+  /* ── Type scale (only the two sizes Tailwind does not ship) ── */
+  --text-2xs:     var(--sx-text-2xs);
+  --text-display: var(--sx-text-display);
+
+  /* ── Elevation (SX7RA names — shadow-sm/md/lg stay Tailwind's) ── */
+  --shadow-card:   var(--shadow-sm);
+  --shadow-raised: var(--shadow-md);
+  --shadow-lifted: var(--shadow-lg);
+  --shadow-brand:  var(--sx-shadow-brand);
+  --shadow-fab:    var(--sx-shadow-fab);
+
+  /* ── Motion ── */
+  --ease-emphasis: var(--ease-out);
+
+  /* ── Content width ── */
+  --container-content: var(--content-max);
 }
 
 /* ─── Base ───────────────────────────────────────────────────────────────────── */
@@ -252,12 +425,127 @@ body {
 }
 
 /* ─── Scrollbar ──────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: #f1f1f1; }
+/*
+ * `width` alone only thins VERTICAL bars. Every horizontal scroller in the app
+ * (the noticeboard filter chips, the category rails) kept a default-thickness
+ * bar, and because the thumb was brand red it drew a fat red stripe under the
+ * chips — the single most visible styling bug in the app. `height` thins the
+ * horizontal bar to match, and the thumb is now a neutral so a scrollbar reads
+ * as chrome rather than as an alert.
+ */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--primary);
+  background: var(--sx-gray-300);
   border-radius: 2px;
 }
+::-webkit-scrollbar-thumb:hover { background: var(--sx-gray-400); }
+/* Firefox has no pseudo-elements for this; these two properties are the whole API. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sx-gray-300) transparent;
+}
+
+/* Horizontal rails that should not show a bar at all (chip rows, card rails). */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ─── Keyboard focus ────────────────────────────────────────────────────────── */
+/*
+ * 29 controls in this app carry `focus:outline-none` and put nothing back, so
+ * a keyboard or switch-control user has no idea where they are. Tailwind's
+ * `outline-none` is a class, which outranks any unlayered element selector, so
+ * restoring the ring politely does not work — !important is the only thing that
+ * reaches those 29 controls without editing 29 files owned by five other
+ * agents. :focus-visible means pointer and touch users never see it, so there
+ * is no visual cost to the design.
+ *
+ * Remove the !important once `focus:outline-none` is gone from the codebase.
+ */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring) !important;
+  outline-offset: var(--focus-ring-gap) !important;
+}
+/* Mouse users who click a button should not get a ring; :focus-visible already
+   handles that, but Safari < 15.4 falls back to :focus. Belt and braces. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ─── Motion ─────────────────────────────────────────────────────────────────── */
+/*
+ * Respect the reader's own setting. Vestibular triggers aside, a resident on a
+ * cheap Android with animations turned off has usually done that for a reason.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ─── Skeletons ─────────────────────────────────────────────────────────────── */
+/*
+ * Every data load in this app used to be a full-screen spinner takeover, which
+ * makes a client-side navigation feel like a browser page reload. A skeleton
+ * that holds the final height keeps the layout still and makes the wait feel
+ * like loading rather than breaking.
+ */
+@keyframes sx-skeleton-sheen {
+  from { background-position: 180% 0; }
+  to   { background-position: -80% 0; }
+}
+.sx-skeleton {
+  background-color: var(--sx-gray-200);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.75) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  animation: sx-skeleton-sheen 1.4s var(--ease-out) infinite;
+}
+/* On brand-black surfaces the sheen has to go the other way. */
+.sx-skeleton-dark {
+  background-color: rgba(255, 255, 255, 0.08);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  animation: sx-skeleton-sheen 1.4s var(--ease-out) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sx-skeleton,
+  .sx-skeleton-dark { background-image: none; }
+}
+
+/* ─── Bottom sheet ──────────────────────────────────────────────────────────── */
+@keyframes sx-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes sx-slide-up {
+  from { transform: translateY(12%); opacity: 0.6; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+.sx-sheet-backdrop { animation: sx-fade-in var(--dur-fast) var(--ease-out) both; }
+.sx-sheet-panel    { animation: sx-slide-up var(--dur-base) var(--ease-out) both; }
 
 /* ─── Safe area helpers ──────────────────────────────────────────────────────── */
 /* These depend on viewport-fit=cover being set in app/layout.tsx — without it
@@ -267,6 +555,25 @@ body {
 }
 .bottom-nav {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+/*
+ * How tall the bottom bar actually is: a 28px skyline strip plus a ~65px row of
+ * 44px-minimum tap targets, before the safe-area padding above. Anything that
+ * floats above the bar (the install prompt, a toast, a snackbar) should use the
+ * helper below rather than guessing a pixel offset — the previous hardcoded
+ * 72px sat under the bar on a phone with a home indicator.
+ */
+:root {
+  --bottom-nav-height: 6.5rem;
+}
+.above-bottom-nav {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bottom-nav-height));
+}
+@media (min-width: 1024px) {
+  /* No bottom bar on a wide screen — the sidebar takes over. */
+  .above-bottom-nav {
+    bottom: 1rem;
+  }
 }
 /* Sticky app bars: keep the title clear of the translucent iOS status bar. */
 .app-bar-safe {
@@ -291,10 +598,10 @@ body {
 /* ─── Prose (rich-text announcement bodies) ─────────────────────────────────── */
 .prose h2 { font-size: 1.1rem; font-weight: 800; margin: 1rem 0 0.4rem; color: var(--brand-black); }
 .prose h3 { font-size: 0.95rem; font-weight: 800; margin: 0.9rem 0 0.3rem; color: var(--brand-black); }
-.prose p  { margin: 0.5rem 0; font-size: 0.875rem; line-height: 1.6; color: #374151; }
+.prose p  { margin: 0.5rem 0; font-size: 0.875rem; line-height: 1.6; color: var(--sx-gray-700); }
 .prose ul { margin: 0.5rem 0 0.5rem 1.2rem; list-style-type: disc; }
 .prose ol { margin: 0.5rem 0 0.5rem 1.2rem; list-style-type: decimal; }
-.prose li { font-size: 0.875rem; line-height: 1.6; color: #374151; margin-bottom: 0.25rem; }
+.prose li { font-size: 0.875rem; line-height: 1.6; color: var(--sx-gray-700); margin-bottom: 0.25rem; }
 .prose strong { font-weight: 700; color: var(--brand-black); }
 .prose em { font-style: italic; }
 .prose a  { color: var(--primary); text-decoration: underline; }

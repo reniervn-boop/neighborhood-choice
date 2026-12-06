@@ -8,7 +8,7 @@ import {
   where,
   Timestamp,
 } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { auth, db } from '@/lib/firebase/config';
 import { Vote } from '@/lib/types';
 import { hashAddress } from '@/lib/validation/agmValidation';
 
@@ -46,6 +46,7 @@ export async function castVote(
     addressHash,
     nomineeId,
     castAt: Date.now(),
+    castBy: auth.currentUser?.uid ?? '',
   });
 }
 

@@ -1,57 +1,176 @@
 rules_version = '2';
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SX7RA Neighbourhood of Choice — Cloud Storage security rules
+//
+// What this replaces: every prefix below allowed `write` (and in three cases
+// `delete`) to any authenticated user. That meant any resident who signed up
+// could overwrite the AGM minutes PDF, replace a newsletter, or delete the
+// committee's document library — and /reports had no size or content-type cap
+// at all, so a single upload could be a 2 GB file of anything.
+//
+// Two things worth knowing about these rules:
+//
+//   1. Roles come from Firestore. Storage rules can read Firestore directly
+//      (cross-service rules), so there is one source of truth for who is
+//      staff instead of a copy that drifts.
+//
+//   2. The document library's `classification` is enforced HERE as well as in
+//      Firestore. Previously a members-only or committee-only PDF was readable
+//      by anyone signed in who had the download URL, because Storage never
+//      looked at the classification at all. New uploads carry it in the path
+//      (documents/{classification}/{documentId}/...); older ones are checked
+//      against the Firestore document itself.
+// ═══════════════════════════════════════════════════════════════════════════════
+
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // Newsletter PDFs — any signed-in user can read; only signed-in can write
-    // (committee-only access enforced at the app/UI level)
-    match /newsletters/{newsletterId}/{fileName} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && request.resource.size < 20 * 1024 * 1024  // 20 MB max
-                   && request.resource.contentType == 'application/pdf';
-      allow delete: if request.auth != null;
+    // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    // Halloween Monster Walk — sighting photos.
-    //
+    function callerRecord() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isStaff() {
+      return isSignedIn() && callerRecord().role in ['admin', 'committee', 'super_admin'];
+    }
+
+    function isCommittee() {
+      return isSignedIn() && callerRecord().role in ['committee', 'super_admin'];
+    }
+
+    function isPayingMember() {
+      return isSignedIn() && callerRecord().get('membershipStatus', 'non-paying') == 'paying';
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/(jpeg|png|webp|gif|heic|heif)');
+    }
+
+    function isPdf() {
+      return request.resource.contentType == 'application/pdf';
+    }
+
+    /** PDFs and the Office formats the committee actually circulates. */
+    function isOfficeDoc() {
+      return isPdf()
+        || request.resource.contentType.matches(
+             'application/(msword|vnd\\.openxmlformats-officedocument\\..*|vnd\\.ms-excel|vnd\\.ms-powerpoint)')
+        || request.resource.contentType == 'text/plain';
+    }
+
+    function underMb(mb) {
+      return request.resource.size > 0 && request.resource.size < mb * 1024 * 1024;
+    }
+
+    /** Mirrors canReadDocument() in firestore.rules. */
+    function canReadClass(classification) {
+      return (classification == 'public' && isSignedIn())
+        || (classification == 'members' && (isPayingMember() || isStaff()))
+        || (classification == 'committee' && isStaff());
+    }
+
+    // ─── Newsletters ──────────────────────────────────────────────────────────
+    // Any resident may read the newsletter. Only the committee publishes one,
+    // and only the committee can withdraw one.
+    match /newsletters/{newsletterId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isStaff() && isPdf() && underMb(20);
+      allow delete: if isStaff();
+    }
+
+    // ─── Halloween Monster Walk ───────────────────────────────────────────────
     // Written only by the Monster Walk API through the Firebase Admin SDK,
     // which bypasses these rules, after it has checked the poster is an
     // approved member or an event admin. Nothing writes here from a browser.
     match /halloween-uploads/{allPaths=**} {
       allow read: if true;
-      allow write: if false;
+      allow write, delete: if false;
     }
 
-    // Reports / civic uploads
-    match /reports/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+    // ─── Fault report photos ──────────────────────────────────────────────────
+    // app/report/page.tsx uploads to reports/{uid}/{timestamp}_{name}, so the
+    // folder name is the ownership check: a resident writes only under their
+    // own uid, and cannot delete someone else's evidence.
+    match /reports/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+                   && (request.auth.uid == userId || isStaff())
+                   && isImage()
+                   && underMb(8);
+      allow delete: if request.auth.uid == userId || isStaff();
     }
 
-    // Announcement attachments (JPG, PNG, PDF)
-    // Type + size enforced client-side; allow any authenticated write here
+    // ─── Neighbour feed photos (agent A6) ─────────────────────────────────────
+    // lib/services/postService.ts uploads to posts/{uid}/{timestamp}_{name}.
+    // Without this rule the catch-all at the bottom denies every photo, which
+    // is how a feature ships looking broken: the post saves, the picture does
+    // not. Same shape as fault photos — the folder is the ownership check.
+    //
+    // Note the delete rule: a resident may delete their own photo, but the
+    // post itself can only ever be `status: 'removed'`, never deleted. A
+    // removed post keeps its tombstone; the image behind it can still go.
+    match /posts/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+                   && (request.auth.uid == userId || isStaff())
+                   && isImage()
+                   && underMb(8);
+      allow delete: if request.auth.uid == userId || isStaff();
+    }
+
+    // ─── Announcement attachments ─────────────────────────────────────────────
     match /announcements/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
-      allow delete: if request.auth != null;
+      allow read: if isSignedIn();
+      allow write: if isStaff() && (isImage() || isPdf()) && underMb(10);
+      allow delete: if isStaff();
     }
 
-    // Prospectus listing images
+    // ─── Prospectus listing images ────────────────────────────────────────────
     match /listings/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && request.resource.size < 8 * 1024 * 1024;  // 8 MB max
-      allow delete: if request.auth != null;
+      allow read: if isSignedIn();
+      allow write: if isCommittee() && isImage() && underMb(8);
+      allow delete: if isCommittee();
     }
 
-    // Document library (PDF, Office docs, images)
-    // Per-document view access is enforced in Firestore; Storage files carry
-    // unguessable IDs and require authentication to read.
-    match /documents/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && request.resource.size < 25 * 1024 * 1024;  // 25 MB max
-      allow delete: if request.auth != null;
+    // ─── Document library: classification-aware path ──────────────────────────
+    // Preferred layout for new uploads. The classification sits in the path, so
+    // a committee-classified file cannot be read by someone who happens to hold
+    // the download URL. See HANDOFF-A1.md for the one-line change
+    // lib/services/documentService.ts needs to start writing here.
+    match /documents/{classification}/{documentId}/{fileName} {
+      allow read: if canReadClass(classification);
+      allow write: if isCommittee()
+                   && classification in ['public', 'members', 'committee']
+                   && isOfficeDoc()
+                   && underMb(25);
+      allow delete: if isCommittee();
+    }
+
+    // ─── Document library: existing two-segment paths ─────────────────────────
+    // documents/{documentId}/{fileName}, as written today. The classification
+    // is read straight off the Firestore document, which is the same gate the
+    // app uses — so there is no way to read a committee file by going to
+    // Storage directly, with or without the URL.
+    match /documents/{documentId}/{fileName} {
+      allow read: if isSignedIn()
+                  && firestore.exists(/databases/(default)/documents/documents/$(documentId))
+                  && canReadClass(
+                       firestore.get(/databases/(default)/documents/documents/$(documentId))
+                         .data.classification);
+      allow write: if isCommittee() && isOfficeDoc() && underMb(25);
+      allow delete: if isCommittee();
+    }
+
+    // ─── Everything else ──────────────────────────────────────────────────────
+    // No implicit prefixes. If a feature needs a new folder, it needs a rule.
+    match /{allPaths=**} {
+      allow read, write, delete: if false;
     }
   }
 }

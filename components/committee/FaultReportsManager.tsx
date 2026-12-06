@@ -1,9 +1,13 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { toast } from 'react-hot-toast';
-import { getAllReports, addCommitteeNote } from '@/lib/services/reportService';
-import { Report, ReportCategory } from '@/lib/types';
+import { getAllReports, addCommitteeNote, resolveReport } from '@/lib/services/reportService';
+import { ReportCategory } from '@/lib/types';
+import type { LifecycleReport } from '@/lib/types/reports';
+import { isFinished, hoursToBreach } from '@/lib/services/slaService';
+import { publishScoreboardStats } from '@/app/scoreboard/_lib/publish';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -45,16 +49,21 @@ function fmtDate(ms: number) {
 interface Props { userId: string; userName: string; }
 
 export default function FaultReportsManager({ userId }: Props) {
-  const [reports, setReports]         = useState<Report[]>([]);
+  const [reports, setReports]         = useState<LifecycleReport[]>([]);
   const [loading, setLoading]         = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [catFilter, setCatFilter]     = useState('all');
   const [search, setSearch]           = useState('');
-  const [selected, setSelected]       = useState<Report | null>(null);
+  const [selected, setSelected]       = useState<LifecycleReport | null>(null);
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [noteDraft, setNoteDraft]     = useState('');
   const [councilRef, setCouncilRef]   = useState('');
   const [savingNote, setSavingNote]   = useState(false);
+  const [showFixModal, setShowFixModal] = useState(false);
+  const [fixNote, setFixNote]         = useState('');
+  const [savingFix, setSavingFix]     = useState(false);
+  const [statsAt, setStatsAt]         = useState<number | null>(null);
+  const [publishing, setPublishing]   = useState(false);
 
   // ── Load ────────────────────────────────────────────────────────────────────
 
@@ -66,6 +75,19 @@ export default function FaultReportsManager({ userId }: Props) {
     try {
       const data = await getAllReports(300);
       setReports(data);
+
+      // Refresh the public Scoreboard figures from what we just read. The
+      // committee member is signed in, which is what the rules require to
+      // write publicStats — so simply opening this tab keeps the public page
+      // current even if the nightly sweep is not configured yet.
+      if (data.length > 0) {
+        try {
+          const published = await publishScoreboardStats(data);
+          setStatsAt(published.generatedAt);
+        } catch (err) {
+          console.warn('Could not refresh the public Scoreboard figures:', err);
+        }
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setLoadError(msg);
@@ -81,6 +103,7 @@ export default function FaultReportsManager({ userId }: Props) {
 
   const stats = useMemo(() => ({
     total:    reports.length,
+    fixed:    reports.filter(r => typeof r.resolvedAt === 'number').length,
     pending:  reports.filter(r => r.status === 'submitted').length,
     approved: reports.filter(r => r.status === 'approved').length,
     council:  reports.filter(r => r.status === 'submitted_to_jra').length,
@@ -88,7 +111,9 @@ export default function FaultReportsManager({ userId }: Props) {
   }), [reports]);
 
   const filtered = useMemo(() => reports.filter(r => {
-    if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    if (statusFilter === 'fixed') {
+      if (typeof r.resolvedAt !== 'number') return false;
+    } else if (statusFilter !== 'all' && r.status !== statusFilter) return false;
     if (catFilter    !== 'all' && r.category !== catFilter)  return false;
     if (search) {
       const q = search.toLowerCase();
@@ -130,7 +155,7 @@ export default function FaultReportsManager({ userId }: Props) {
 
   // ── Note modal ──────────────────────────────────────────────────────────────
 
-  const openNoteModal = (r: Report) => {
+  const openNoteModal = (r: LifecycleReport) => {
     setSelected(r);
     setNoteDraft(r.committeeNote ?? '');
     setCouncilRef(r.councilReference ?? '');
@@ -142,7 +167,7 @@ export default function FaultReportsManager({ userId }: Props) {
     setSavingNote(true);
     try {
       await addCommitteeNote(selected.id, noteDraft.trim(), userId, councilRef.trim() || undefined);
-      const patch: Partial<Report> = {
+      const patch: Partial<LifecycleReport> = {
         committeeNote:    noteDraft.trim() || undefined,
         committeeNoteAt:  Date.now(),
         committeeNoteBy:  userId,
@@ -156,6 +181,56 @@ export default function FaultReportsManager({ userId }: Props) {
       toast.error('Could not save note');
     } finally {
       setSavingNote(false);
+    }
+  };
+
+  // ── "It's fixed" ────────────────────────────────────────────────────────────
+  //
+  // The one thing that makes a report finished. The public Scoreboard counts
+  // only these as fixed — a council reference number is paperwork, not a
+  // repair — so this button is the single source of the suburb's headline
+  // figure, and the resident who logged it gets told the moment it is pressed.
+
+  const openFixModal = (r: LifecycleReport) => {
+    setSelected(r);
+    setFixNote('');
+    setShowFixModal(true);
+  };
+
+  const handleMarkFixed = async () => {
+    if (!selected) return;
+    setSavingFix(true);
+    try {
+      await resolveReport(selected.id, userId, {
+        note: fixNote.trim() || undefined,
+        reporterId: selected.userId,
+      });
+      const patch: Partial<LifecycleReport> = {
+        resolvedAt: Date.now(),
+        resolvedBy: userId,
+        resolutionNote: fixNote.trim() || undefined,
+      };
+      setReports(prev => prev.map(r => (r.id === selected.id ? { ...r, ...patch } : r)));
+      setSelected(prev => (prev ? { ...prev, ...patch } : null));
+      toast.success('Marked as fixed — the resident has been told');
+      setShowFixModal(false);
+    } catch {
+      toast.error('Could not mark it as fixed');
+    } finally {
+      setSavingFix(false);
+    }
+  };
+
+  const republish = async () => {
+    setPublishing(true);
+    try {
+      const published = await publishScoreboardStats(reports);
+      setStatsAt(published.generatedAt);
+      toast.success('Public Scoreboard figures updated');
+    } catch {
+      toast.error('Could not update the public figures');
+    } finally {
+      setPublishing(false);
     }
   };
 
@@ -196,12 +271,13 @@ export default function FaultReportsManager({ userId }: Props) {
 
       {/* Stats row — tap a pill to filter by that status */}
       {!loading && (
-        <div className="grid grid-cols-5 gap-1.5 mb-4">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 mb-4">
           {[
             { label: 'All',      value: stats.total,    key: 'all',              color: '#374151' },
             { label: 'Pending',  value: stats.pending,  key: 'submitted',        color: '#92400E' },
             { label: 'Active',   value: stats.approved, key: 'approved',         color: '#065F46' },
             { label: 'Council',  value: stats.council,  key: 'submitted_to_jra', color: '#1D4ED8' },
+            { label: 'Fixed',    value: stats.fixed,    key: 'fixed',            color: '#047857' },
             { label: 'Rejected', value: stats.rejected, key: 'rejected',         color: '#991B1B' },
           ].map(s => (
             <button
@@ -256,9 +332,26 @@ export default function FaultReportsManager({ userId }: Props) {
 
       {/* Count line */}
       {!loading && (
-        <p className="text-xs text-gray-400 mb-3">
-          Showing <strong>{filtered.length}</strong> of {reports.length} report{reports.length === 1 ? '' : 's'}
-        </p>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <p className="text-xs text-gray-400">
+            Showing <strong>{filtered.length}</strong> of {reports.length} report{reports.length === 1 ? '' : 's'}
+          </p>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[11px] text-gray-400">
+              {statsAt
+                ? `Public figures updated ${new Date(statsAt).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}`
+                : 'Public figures not updated yet'}
+            </span>
+            <button
+              onClick={republish}
+              disabled={publishing || reports.length === 0}
+              className="text-[11px] font-bold underline disabled:opacity-40"
+              style={{ color: 'var(--primary)' }}
+            >
+              {publishing ? 'Updating…' : 'Update now'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Loading */}
@@ -364,7 +457,7 @@ export default function FaultReportsManager({ userId }: Props) {
       )}
 
       {/* ── Detail bottom sheet ── */}
-      {selected && !showNoteModal && (
+      {selected && !showNoteModal && !showFixModal && (
         <div className="fixed inset-0 z-50 flex flex-col">
           <div
             className="absolute inset-0 bg-black/60"
@@ -489,7 +582,56 @@ export default function FaultReportsManager({ userId }: Props) {
                 </div>
               )}
 
+              {/* Where it stands — the same facts the resident now sees */}
+              <div className="rounded-xl p-3 border border-gray-100 bg-gray-50">
+                <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">
+                  Where it stands
+                </p>
+                {typeof selected.resolvedAt === 'number' ? (
+                  <p className="text-sm text-green-700">
+                    Fixed — confirmed {fmtDate(selected.resolvedAt)}
+                    {selected.resolutionNote ? `. ${selected.resolutionNote}` : ''}
+                  </p>
+                ) : selected.escalatedToWardAt ? (
+                  <p className="text-sm text-gray-700">
+                    With the ward councillor since {fmtDate(selected.escalatedToWardAt)}
+                    {selected.escalationEmailSentAt
+                      ? ' (emailed automatically).'
+                      : ' — nobody has emailed them yet; the councillor address is not set up.'}
+                  </p>
+                ) : isFinished(selected) ? (
+                  <p className="text-sm text-gray-700">Closed.</p>
+                ) : (
+                  <p className="text-sm text-gray-700">
+                    {hoursToBreach(selected) >= 0
+                      ? `The City has ${Math.max(1, Math.round(hoursToBreach(selected) / 24))} day(s) left.`
+                      : `The City is ${Math.round(Math.abs(hoursToBreach(selected)) / 24)} day(s) past their deadline.`}
+                    {selected.chaseCount
+                      ? ` Chased ${selected.chaseCount} time(s), last on ${
+                          selected.chasedAt ? fmtDate(selected.chasedAt) : 'an unrecorded date'
+                        }.`
+                      : ' Not chased yet.'}
+                  </p>
+                )}
+                <Link
+                  href={`/reports/${selected.id}`}
+                  className="text-xs font-bold underline mt-1.5 inline-block"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  Open the resident&apos;s view of this report ↗
+                </Link>
+              </div>
+
               {/* Actions */}
+              {typeof selected.resolvedAt !== 'number' && (
+                <button
+                  onClick={() => openFixModal(selected)}
+                  className="w-full py-3.5 rounded-xl text-white text-sm font-bold"
+                  style={{ backgroundColor: '#047857' }}
+                >
+                  ✓ Mark as fixed
+                </button>
+              )}
               <div className="flex gap-3 pt-1">
                 <button
                   onClick={() => openNoteModal(selected)}
@@ -559,6 +701,46 @@ export default function FaultReportsManager({ userId }: Props) {
                 style={{ backgroundColor: 'var(--primary)' }}
               >
                 {savingNote ? 'Saving…' : 'Save Note'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ── "It's fixed" modal ── */}
+      {showFixModal && selected && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center px-5">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setShowFixModal(false)} />
+          <div className="relative bg-white rounded-2xl p-5 shadow-2xl w-full max-w-sm">
+            <h3 className="font-extrabold text-gray-900 mb-0.5">Mark as fixed</h3>
+            <p className="text-xs text-gray-400 mb-4 leading-snug">
+              Only tick this off when somebody has actually seen the repair. This is the number the
+              public Scoreboard reports as fixed, and {' '}
+              <strong>the resident who logged it gets told straight away</strong>.
+            </p>
+            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+              What was done <span className="text-gray-300 font-normal">(optional)</span>
+            </label>
+            <textarea
+              value={fixNote}
+              onChange={e => setFixNote(e.target.value)}
+              rows={3}
+              placeholder="e.g. JRA filled the hole on Tuesday — checked it myself."
+              className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:outline-none resize-none"
+            />
+            <div className="flex gap-3 mt-4">
+              <button
+                onClick={() => setShowFixModal(false)}
+                className="flex-1 py-3 rounded-xl border-2 border-gray-200 text-gray-700 font-bold text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleMarkFixed}
+                disabled={savingFix}
+                className="flex-1 py-3 rounded-xl text-white font-bold text-sm disabled:opacity-50"
+                style={{ backgroundColor: '#047857' }}
+              >
+                {savingFix ? 'Saving…' : 'It is fixed'}
               </button>
             </div>
           </div>

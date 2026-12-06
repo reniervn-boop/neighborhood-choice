@@ -9,6 +9,7 @@ import { processReportApproval } from '@/lib/services/gamificationService';
 import { getAuthorityForCategory, ReportSummary } from '@/lib/services/municipalityService';
 import { getSubmissionsForReport } from '@/lib/services/submissionService';
 import { Report, User, MunicipalitySubmission } from '@/lib/types';
+import { PublicProfile } from '@/lib/types/auth';
 import { toast } from 'react-hot-toast';
 import AppHeader from '@/components/AppHeader';
 import LoadingScreen from '@/components/LoadingScreen';
@@ -22,7 +23,7 @@ export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>('pending');
   const [pendingReports, setPendingReports] = useState<Report[]>([]);
   const [approvedReports, setApprovedReports] = useState<Report[]>([]);
-  const [leaderboard, setLeaderboard] = useState<User[]>([]);
+  const [leaderboard, setLeaderboard] = useState<PublicProfile[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
@@ -309,7 +310,9 @@ export default function AdminDashboard() {
                       <span className="w-8 text-center text-lg">{medal}</span>
                       <div className="flex-1 min-w-0">
                         <p className="font-bold text-gray-900 text-sm truncate">{person.name}</p>
-                        <p className="text-xs text-gray-400">{person.unitBlock}</p>
+                        <p className="text-xs text-gray-400">
+                          {person.verified ? 'Verified resident' : 'Not yet verified'}
+                        </p>
                       </div>
                       <div className="text-right">
                         <p className="font-extrabold text-sm" style={{ color: 'var(--primary)' }}>{person.points} pts</p>

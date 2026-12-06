@@ -12,8 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Standalone Node maintenance script — CommonJS on purpose.
+    // Standalone Node maintenance scripts — CommonJS on purpose, run by hand,
+    // never bundled into the app.
     "deploy-rules.js",
+    "public/icons/generate-icons.js",
   ]),
   {
     rules: {

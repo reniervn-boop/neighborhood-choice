@@ -30,8 +30,11 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files — secrets stay out, the documentation comes in.
+# `.env*` alone also swallowed .env.local.example, so the repo shipped with no
+# record of a single environment variable. Anyone cloning it got nothing.
 .env*
+!.env*.example
 
 # vercel
 .vercel

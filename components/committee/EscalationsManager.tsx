@@ -11,7 +11,7 @@ import {
 } from '@/lib/services/slaService';
 import { formatEscalationTemplate } from '@/lib/services/municipalityService';
 import { WARD_COUNCILLOR } from '@/lib/services/municipalityService';
-import { Report } from '@/lib/types';
+import type { LifecycleReport } from '@/lib/types/reports';
 
 const CATEGORY_ICON: Record<string, string> = {
   Pothole: '🕳️', Streetlight: '💡', Graffiti: '🎨', 'Water Main': '💧',
@@ -25,7 +25,7 @@ function relTime(hours: number): string {
 }
 
 export default function EscalationsManager() {
-  const [reports, setReports] = useState<Report[]>([]);
+  const [reports, setReports] = useState<LifecycleReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
 
@@ -50,9 +50,13 @@ export default function EscalationsManager() {
     return { breached, escalated };
   }, [reports]);
 
-  const escalateOne = async (r: Report) => {
-    await escalateReport(r.id, `Auto-escalated: SLA of ${slaHoursFor(r.category, r.severity)}h exceeded.`);
-    toast.success('Escalated to Ward Councillor');
+  const escalateOne = async (r: LifecycleReport) => {
+    await escalateReport(
+      r.id,
+      `${slaHoursFor(r.category, r.severity)} hours is what they get, and that has run out.`,
+      { reporterId: r.userId, councillorLabel: WARD_COUNCILLOR, emailSent: false, actorRole: 'committee' },
+    );
+    toast.success('Handed to the ward councillor — the resident has been told');
     await load();
   };
 
@@ -65,10 +69,21 @@ export default function EscalationsManager() {
     try {
       await Promise.all(
         breached.map((r) =>
-          escalateReport(r.id, `Auto-escalated: SLA of ${slaHoursFor(r.category, r.severity)}h exceeded.`),
+          escalateReport(
+            r.id,
+            `${slaHoursFor(r.category, r.severity)} hours is what they get, and that has run out.`,
+            {
+              reporterId: r.userId,
+              councillorLabel: WARD_COUNCILLOR,
+              emailSent: false,
+              actorRole: 'committee',
+            },
+          ),
         ),
       );
-      toast.success(`${breached.length} fault${breached.length === 1 ? '' : 's'} escalated to Ward Councillor`);
+      toast.success(
+        `${breached.length} fault${breached.length === 1 ? '' : 's'} handed to the ward councillor`,
+      );
       await load();
     } catch {
       toast.error('Escalation run failed');
@@ -80,18 +95,23 @@ export default function EscalationsManager() {
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
-        <h2 className="font-extrabold text-gray-900">Escalations</h2>
+        <h2 className="font-extrabold text-gray-900">Chasing the City</h2>
         <button
           onClick={runAuto}
           disabled={running || loading}
           className="px-3 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50"
           style={{ backgroundColor: 'var(--primary)' }}
         >
-          {running ? 'Running…' : `⚡ Auto-escalate (${breached.length})`}
+          {running ? 'Running…' : `⚡ Hand over all (${breached.length})`}
         </button>
       </div>
-      <p className="text-xs text-gray-400 mb-4">
-        Faults past their SLA window escalate to <strong>{WARD_COUNCILLOR}</strong>. Severity sets the window length.
+      <p className="text-xs text-gray-400 mb-4 leading-snug">
+        Faults the City has run out of time on go to <strong>{WARD_COUNCILLOR}</strong>. How long
+        they get depends on how serious the fault is. This now also happens by itself every morning
+        — the daily sweep emails the agency first, then the councillor two days later, and the
+        resident sees each step with its date. Pressing the button here does the same thing early,
+        except that it does not send the email: the committee forwards that by hand until the
+        councillor&apos;s address is captured in the app.
       </p>
 
       {loading && <p className="text-sm text-gray-400 text-center py-8">Loading…</p>}
@@ -100,12 +120,14 @@ export default function EscalationsManager() {
       {!loading && (
         <>
           <h3 className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color: 'var(--primary)' }}>
-            SLA breached — needs escalation ({breached.length})
+            The City has run out of time ({breached.length})
           </h3>
           {breached.length === 0 ? (
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center mb-5">
               <div className="text-3xl mb-1">✅</div>
-              <p className="text-sm text-gray-600 font-semibold">All open faults are within SLA</p>
+              <p className="text-sm text-gray-600 font-semibold">
+                Every open fault is still inside the time the City is supposed to take
+              </p>
             </div>
           ) : (
             <div className="space-y-2 mb-5">
@@ -116,10 +138,10 @@ export default function EscalationsManager() {
           )}
 
           <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">
-            Escalated to ward ({escalated.length})
+            With the ward councillor ({escalated.length})
           </h3>
           {escalated.length === 0 ? (
-            <p className="text-xs text-gray-400 mb-3">No escalations yet.</p>
+            <p className="text-xs text-gray-400 mb-3">Nothing has had to go to the councillor yet.</p>
           ) : (
             <div className="space-y-2">
               {escalated.map((r) => (
@@ -139,7 +161,7 @@ function ReportRow({
   onAction,
   danger,
 }: {
-  r: Report;
+  r: LifecycleReport;
   actionLabel?: string;
   onAction?: () => void;
   danger?: boolean;
@@ -157,6 +179,8 @@ function ReportRow({
             {r.escalatedToWardAt
               ? `escalated ${new Date(r.escalatedToWardAt).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}`
               : relTime(h)}
+            {r.chaseCount ? ` · chased ${r.chaseCount}×` : ''}
+            {typeof r.resolvedAt === 'number' ? ' · fixed' : ''}
           </p>
         </div>
         {actionLabel && onAction && (

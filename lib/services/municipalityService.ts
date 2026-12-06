@@ -1,5 +1,5 @@
 import { ReportCategory } from '@/lib/types';
-import { WARD_LABEL, WARD_COUNCILLOR_LABEL } from '@/lib/data/wardConfig';
+import { WARD, WARD_LABEL, WARD_COUNCILLOR_LABEL } from '@/lib/data/wardConfig';
 
 // ─── Authority Definitions ────────────────────────────────────────────────────
 
@@ -244,6 +244,34 @@ Internal Ref: ${report.id}
 `;
 }
 
+/**
+ * Escape text before it goes anywhere near an HTML email.
+ *
+ * A resident types the title, the description and the street address. Those
+ * strings used to be interpolated straight into the HTML body of an email sent
+ * from the Association's own address to the City of Johannesburg — so a `<a>`
+ * or an `<img>` in a report title became live markup in an official letter.
+ */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * The HTML version of the fault email: the plain-text body, escaped, inside a
+ * `<pre>`. Deliberately boring — the City's mail client must render it the same
+ * way every time, and nothing a resident types may become markup.
+ */
+export function formatEmailHtml(report: ReportSummary, authority: Authority): string {
+  return `<pre style="font-family: monospace; white-space: pre-wrap;">${escapeHtml(
+    formatEmailBody(report, authority),
+  )}</pre>`;
+}
+
 export function formatEmailSubject(report: ReportSummary): string {
   return `[${WARD_LABEL}] Fault Report: ${report.category} — ${report.location.address || `GPS: ${report.location.lat}, ${report.location.lng}`}`;
 }
@@ -274,4 +302,110 @@ May I please have a reference number?"
 
 ─── After the call, record your reference ───
 ${formatEscalationTemplate(report)}`;
+}
+
+// ─── Chasing and escalation (used by the daily sweep) ─────────────────────────
+
+export interface OutgoingEmail {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/** Wrap already-escaped text in the same boring <pre> the City sees every time. */
+function preHtml(text: string): string {
+  return `<pre style="font-family: monospace; white-space: pre-wrap;">${escapeHtml(text)}</pre>`;
+}
+
+function reportLines(report: ReportSummary, reference?: string): string {
+  const mapsUrl = `https://www.google.com/maps?q=${report.location.lat},${report.location.lng}`;
+  return [
+    `Category:     ${report.category}`,
+    `Issue:        ${report.title}`,
+    `Address:      ${report.location.address || 'See GPS below'}`,
+    `GPS:          ${report.location.lat}, ${report.location.lng}`,
+    `Google Maps:  ${mapsUrl}`,
+    `Logged:       ${new Date(report.createdAt).toLocaleDateString('en-ZA', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    })}`,
+    reference ? `Your reference: ${reference}` : 'Your reference: none received',
+    `Our reference: ${report.id}`,
+  ].join('\n');
+}
+
+/**
+ * A follow-up to the agency on a fault that has gone past the time they are
+ * supposed to take. Deliberately factual: dates, the reference, nothing else.
+ */
+export function formatChaseEmail(
+  report: ReportSummary,
+  authority: Authority,
+  context: { daysOpen: number; dueDays: number; reference?: string; chaseNumber: number },
+): OutgoingEmail {
+  const subject = `[${WARD_LABEL}] Follow-up ${context.chaseNumber}: ${report.category} still outstanding after ${context.daysOpen} days${
+    context.reference ? ` — ref ${context.reference}` : ''
+  }`;
+
+  const text = `Dear ${authority.shortName},
+
+This is follow-up number ${context.chaseNumber} on a fault logged by a resident of ${WARD.suburb} (${WARD_LABEL}).
+
+It has been open for ${context.daysOpen} days. The service standard for this category is ${context.dueDays} days.
+
+FAULT DETAILS
+─────────────────────────────────────────────────
+${reportLines(report, context.reference)}
+
+Please confirm a reference number and an expected date of repair. If we do not
+hear from you, this fault is handed to the ward councillor.
+
+Kind regards,
+Neighbourhood Watch — ${WARD_LABEL} Community App
+`;
+
+  return { subject, text, html: preHtml(text) };
+}
+
+/**
+ * The hand-over to the ward councillor once the agency has run out of time.
+ * One email per fault, so the councillor's office can forward a single item.
+ */
+export function formatEscalationEmail(
+  report: ReportSummary,
+  authority: Authority,
+  context: { daysOpen: number; dueDays: number; reference?: string; chaseCount: number },
+): OutgoingEmail {
+  const subject = `[${WARD_LABEL}] Escalation: ${report.category} outstanding ${context.daysOpen} days — ${authority.shortName}`;
+
+  const text = `Dear ${WARD.councillor.name},
+
+A fault logged by a resident of ${WARD.suburb} (${WARD_LABEL}) has passed the
+service standard for its category and has not been repaired. We are escalating
+it to your office.
+
+Responsible agency: ${authority.name}
+Days open:          ${context.daysOpen}
+Service standard:   ${context.dueDays} days
+Follow-ups sent:    ${context.chaseCount}
+
+FAULT DETAILS
+─────────────────────────────────────────────────
+${reportLines(report, context.reference)}
+
+ESCALATION DETAILS
+─────────────────────────────────────────────────
+Address:      ${report.location.address || ''}
+Ref:          ${context.reference ?? ''}
+Issue/Problem Statement: ${report.category} — ${report.title}
+Ward Councillor: ${WARD_COUNCILLOR_LABEL}
+
+The resident who logged it can see this escalation, and its date, in the app.
+
+Kind regards,
+Neighbourhood Watch — ${WARD_LABEL} Community App
+`;
+
+  return { subject, text, html: preHtml(text) };
 }

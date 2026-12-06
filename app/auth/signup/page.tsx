@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { createUser, getUserByInviteCode } from '@/lib/services/userService';
+import { createUser } from '@/lib/services/userService';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { toast } from 'react-hot-toast';
 
@@ -14,18 +14,28 @@ export default function SignupPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
-  const [unitBlock, setUnitBlock] = useState('');
+  const [streetAddress, setStreetAddress] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [popiaConsent, setPopiaConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  /**
+   * Set once the account exists and the verification email has been sent.
+   * Signing up also signs you in, so without this the redirect below would
+   * whisk the resident to the home screen and they would never learn that an
+   * email is waiting for them.
+   */
+  const [createdFor, setCreatedFor] = useState<string | null>(null);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [resending, setResending] = useState(false);
   const router = useRouter();
   const { isAuthenticated } = useAuth();
 
   useEffect(() => {
-    if (isAuthenticated) router.push('/');
-  }, [isAuthenticated, router]);
+    if (isAuthenticated && !createdFor) router.push('/');
+  }, [isAuthenticated, createdFor, router]);
 
-  if (isAuthenticated) return null;
+  if (isAuthenticated && !createdFor) return null;
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,26 +50,40 @@ export default function SignupPage() {
       return;
     }
 
+    if (!popiaConsent) {
+      toast.error('Please tick the box to say how we may use your details.');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      if (inviteCode) {
-        const invitedUser = await getUserByInviteCode(inviteCode);
-        if (!invitedUser) {
-          toast.error('Invalid invite code');
-          setLoading(false);
-          return;
-        }
-      }
-
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+
+      // Send the verification email before anything else can fail. If the
+      // profile write is rejected we still want them able to confirm the
+      // address they just gave us.
+      let sent = false;
+      try {
+        await sendEmailVerification(userCredential.user);
+        sent = true;
+      } catch (mailError) {
+        console.warn('Verification email could not be sent:', mailError);
+      }
 
       try {
         await createUser(userCredential.user.uid, {
           email,
           name,
-          unitBlock,
-          verified: !!inviteCode,
+          // Both fields carry the street address: `streetAddress` is the real
+          // one going forward, `unitBlock` keeps older screens working until
+          // they are migrated.
+          streetAddress: streetAddress.trim(),
+          unitBlock: streetAddress.trim(),
+          // Verification means the committee has confirmed this person lives
+          // in Sundowner Ext 7. It is not something a signup form can grant
+          // itself, invite code or no invite code.
+          verified: false,
           points: 0,
           badges: [],
           notificationPrefs: {
@@ -70,14 +94,16 @@ export default function SignupPage() {
           membershipStatus: 'non-paying',
           canVote: false,
           canStandForOffice: false,
+          popiaConsentAt: Date.now(),
+          ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}),
         });
       } catch (dbError) {
         console.warn('Profile creation delayed:', dbError);
-        // Profile will be created on first login if Firestore write failed
+        // Profile will be created on first login if the Firestore write failed
       }
 
-      toast.success('Welcome to the community!');
-      router.push('/');
+      setCreatedFor(email);
+      setVerificationSent(sent);
     } catch (error: unknown) {
       const code = (error as { code?: string }).code;
       console.error('Signup error:', error);
@@ -116,6 +142,24 @@ export default function SignupPage() {
     }
   };
 
+  const handleResend = async () => {
+    if (!auth.currentUser) {
+      toast.error('Please sign in first, then ask for a new link.');
+      return;
+    }
+    setResending(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setVerificationSent(true);
+      toast.success('Sent. Have a look in your inbox.');
+    } catch (err) {
+      console.warn('Resend failed:', err);
+      toast.error('Could not send it just now. Try again in a minute.');
+    } finally {
+      setResending(false);
+    }
+  };
+
   const inputClass = "w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:outline-none text-base";
   const onFocusStyle = (e: React.FocusEvent<HTMLInputElement>) => {
     e.target.style.borderColor = 'var(--primary)';
@@ -125,6 +169,73 @@ export default function SignupPage() {
     e.target.style.borderColor = '#e5e7eb';
     e.target.style.boxShadow = 'none';
   };
+
+  // ─── Account made: tell them exactly what happened and what is next ───────
+  if (createdFor) {
+    return (
+      <div className="min-h-dvh flex flex-col" style={{ backgroundColor: 'var(--primary)' }}>
+        <div className="px-6 pt-10 pb-6 text-white">
+          <div className="flex justify-center mb-4">
+            <div className="bg-white rounded-2xl px-5 py-3 shadow-lg shadow-black/20">
+              <img src="/sx7ra-logo.svg" alt="SX7RA" className="w-44 h-auto" draggable={false} />
+            </div>
+          </div>
+          <h1 className="text-2xl font-extrabold">Your account is made</h1>
+        </div>
+
+        <div className="bg-white rounded-t-3xl px-6 pt-7 pb-12 shadow-xl flex-1 space-y-5">
+          {verificationSent ? (
+            <>
+              <h2 className="font-extrabold text-gray-900 text-lg">Check your email</h2>
+              <p className="text-gray-600 text-sm leading-relaxed">
+                We sent a link to <span className="font-bold text-gray-900">{createdFor}</span>.
+                Click it to confirm this is your address. If it is not in your inbox, have a
+                look in your spam or junk folder.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="font-extrabold text-gray-900 text-lg">
+                We could not send the email
+              </h2>
+              <p className="text-gray-600 text-sm leading-relaxed">
+                Your account is made and you are signed in, but the confirmation email to{' '}
+                <span className="font-bold text-gray-900">{createdFor}</span> did not go out.
+                You can try again below.
+              </p>
+            </>
+          )}
+
+          <div className="bg-gray-50 rounded-xl p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+              What happens next
+            </p>
+            <p className="text-sm text-gray-600 leading-relaxed">
+              You can use the app straight away. A committee member still has to confirm you
+              live in Sundowner Ext 7 before you show on the leaderboard or vote at an AGM —
+              they do that by hand, so give it a day or two.
+            </p>
+          </div>
+
+          <button
+            onClick={handleResend}
+            disabled={resending}
+            className="w-full border border-gray-200 font-bold py-3.5 rounded-xl text-sm text-gray-700 disabled:opacity-60"
+          >
+            {resending ? 'Sending…' : 'Send the link again'}
+          </button>
+
+          <button
+            onClick={() => router.push('/')}
+            className="w-full text-white font-bold py-4 rounded-xl text-base shadow-sm"
+            style={{ backgroundColor: 'var(--primary)' }}
+          >
+            Go to the app
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh flex flex-col" style={{ backgroundColor: 'var(--primary)' }}>
@@ -170,17 +281,20 @@ export default function SignupPage() {
             </div>
 
             <div className="col-span-2">
-              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Unit / Block</label>
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Street Address</label>
               <input
                 type="text"
-                value={unitBlock}
-                onChange={(e) => setUnitBlock(e.target.value)}
+                value={streetAddress}
+                onChange={(e) => setStreetAddress(e.target.value)}
                 className={inputClass}
                 onFocus={onFocusStyle}
                 onBlur={onBlurStyle}
-                placeholder="e.g. 12A, Block 3"
+                placeholder="e.g. 14 Hornbill Street"
                 required
               />
+              <p className="text-xs text-gray-400 mt-1.5">
+                Your house number and street in Sundowner Ext 7.
+              </p>
             </div>
           </div>
 
@@ -211,6 +325,10 @@ export default function SignupPage() {
               onBlur={onBlurStyle}
               placeholder="Enter code if you have one"
             />
+            <p className="text-xs text-gray-400 mt-1.5">
+              A neighbour&rsquo;s code helps the committee place you faster. It does not
+              confirm your address on its own.
+            </p>
           </div>
 
           <div>
@@ -257,6 +375,30 @@ export default function SignupPage() {
               required
             />
           </div>
+
+          {/* POPIA consent — required by the Protection of Personal Information Act */}
+          <label className="flex items-start gap-3 cursor-pointer bg-gray-50 rounded-xl p-4">
+            <input
+              type="checkbox"
+              checked={popiaConsent}
+              onChange={(e) => setPopiaConsent(e.target.checked)}
+              className="w-5 h-5 mt-0.5 shrink-0 rounded accent-[var(--primary)]"
+              required
+            />
+            <span className="text-sm text-gray-600 leading-relaxed">
+              I agree that SX7RA may keep my name, address and contact details to run the
+              association, and I have read the{' '}
+              <Link
+                href="/privacy"
+                target="_blank"
+                className="font-bold underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                privacy notice
+              </Link>
+              .
+            </span>
+          </label>
 
           <button
             type="submit"

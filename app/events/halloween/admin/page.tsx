@@ -31,6 +31,7 @@ export default function HalloweenAdminPage() {
   const [password, setPassword] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [checking, setChecking] = useState(false);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -108,23 +109,78 @@ export default function HalloweenAdminPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this sighting?')) return;
-    await fetch(`/api/halloween/photos/${id}`, {
+    if (!confirm('Delete this sighting? This cannot be undone.')) return;
+    setError('');
+    const res = await fetch(`/api/halloween/photos/${id}`, {
       method: 'DELETE',
       headers: { 'x-admin-password': password },
     });
+    if (res.status === 401) {
+      // The password stopped working mid-session (rotated, or the env var was
+      // cleared). Say so and send them back to the gate instead of leaving a
+      // panel on screen whose buttons quietly do nothing.
+      handleSignOut('Your admin access has expired. Please enter the password again.');
+      return;
+    }
+    if (!res.ok) {
+      setError('Could not delete that sighting. Please try again.');
+      return;
+    }
     await loadPhotos();
   }
 
-  function handleAuth(e: React.FormEvent) {
+  /**
+   * Ask the server whether this password is right.
+   *
+   * The panel used to call setAuthenticated(true) for any non-empty string, so
+   * typing a single letter rendered the whole admin screen — including a delete
+   * button next to every sighting. The API did check the password, so the
+   * deletes failed with a 401, but anyone could see the panel and every
+   * resident's pinned sighting, and had no way of knowing why nothing worked.
+   *
+   * Checks the password against GET /api/halloween/auth, which exists only to
+   * answer this question. It writes nothing and reveals nothing beyond
+   * right/wrong, so the upload route is no longer doubling as a password
+   * oracle.
+   */
+  async function verifyPassword(candidate: string): Promise<boolean> {
+    const res = await fetch('/api/halloween/auth', {
+      headers: { 'x-admin-password': candidate },
+    });
+    // 401 is the only answer that means "wrong password" — including when the
+    // server has no HALLOWEEN_ADMIN_PASSWORD set at all, which fails closed.
+    return res.ok;
+  }
+
+  async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
     if (!password.trim()) {
       setAuthError('Enter the admin password.');
       return;
     }
+
     setAuthError('');
-    setAuthenticated(true);
-    loadPhotos();
+    setChecking(true);
+    try {
+      if (!(await verifyPassword(password))) {
+        setAuthError('That password is not right, or admin access is switched off.');
+        return;
+      }
+      setAuthenticated(true);
+      await loadPhotos();
+    } catch {
+      setAuthError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  /** Drop back to the password gate, optionally saying why. */
+  function handleSignOut(message = '') {
+    setAuthenticated(false);
+    setPassword('');
+    setPhotos([]);
+    setAuthError(message);
   }
 
   if (!authenticated) {
@@ -160,10 +216,11 @@ export default function HalloweenAdminPage() {
             {authError && <p className="text-sm text-red-400">{authError}</p>}
             <button
               type="submit"
-              className="w-full text-white font-semibold py-3 rounded-xl transition-colors"
+              disabled={checking}
+              className="w-full text-white font-semibold py-3 rounded-xl transition-colors disabled:opacity-60"
               style={{ backgroundColor: '#ff6b00' }}
             >
-              Unlock Admin
+              {checking ? 'Checking…' : 'Unlock Admin'}
             </button>
           </form>
         </div>
@@ -184,7 +241,7 @@ export default function HalloweenAdminPage() {
           <p className="text-gray-400 text-sm mt-1">Upload monster sighting photos</p>
         </div>
         <button
-          onClick={() => setAuthenticated(false)}
+          onClick={() => handleSignOut()}
           className="text-sm text-gray-500 hover:text-gray-300 transition-colors"
         >
           Sign out

@@ -1,0 +1,474 @@
+// ─── City layer configuration ─────────────────────────────────────────────────
+// Sundowner Extension 7, Randburg — Ward 134, City of Johannesburg.
+//
+// Everything in this file is either verified or clearly marked TODO(client).
+// Nothing here may be a plausible-looking guess: a wrong load-shedding block or
+// a wrong fault number costs a resident an evening, and costs the app their
+// trust the first time it is wrong.
+
+import type { FixItPlaybook, UtilityContact } from '@/lib/types/city';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The suburb
+// ═══════════════════════════════════════════════════════════════════════════
+
+export const SUBURB = {
+  name: 'Sundowner Ext 7',
+  fullName: 'Sundowner Extension 7, Randburg',
+  city: 'Johannesburg',
+  municipality: 'City of Johannesburg',
+  province: 'Gauteng',
+  ward: 134,
+  /**
+   * Suburb centre. Same values the Halloween map already defaults to
+   * (components/halloween/MapView.tsx), so there is one notion of "here".
+   * Used only to pre-fill the ESP area lookup — never shown to residents.
+   */
+  centre: { lat: -26.0755556, lon: 27.9372222 },
+} as const;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Load-shedding — EskomSePush (ESP) Business API
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * ═══ TODO(client) — FILL THESE IN BEFORE LOAD-SHEDDING WILL SHOW ANYTHING ═══
+ *
+ * Until `scheduleId` is set, the card and the City page say so honestly and no
+ * API calls are made. They never invent a schedule.
+ *
+ * HOW TO FIND SUNDOWNER EXT 7's BLOCK
+ *
+ * 1. Get an ESP API token first (see HANDOFF-A3.md) and put it in
+ *    `.env.local` as `ESKOMSEPUSH_API_KEY`.
+ *
+ * 2. Sign in to the app as a committee member and open
+ *    `/city` → "Find our block" (the lookup tool at the bottom of the page).
+ *    Search "Sundowner". It calls ESP's area search for you and shows each
+ *    match's area id, municipality, and the schedule ids attached to it.
+ *
+ *    Equivalent by hand, if you would rather use a terminal:
+ *      curl -H "token: $ESKOMSEPUSH_API_KEY" \
+ *        "https://developer.sepush.co.za/business/3.1/areas_search?text=Sundowner&lat=-26.0755556&lon=27.9372222"
+ *      curl -H "token: $ESKOMSEPUSH_API_KEY" \
+ *        "https://developer.sepush.co.za/business/3.1/area?id=<THE_AREA_ID>"
+ *
+ * 3. Pick the match whose `municipality` is "City of Johannesburg" — there are
+ *    same-named areas under other municipalities and picking the wrong one
+ *    gives you somebody else's times.
+ *
+ * 4. Copy its `id` into `areaId` below (underscores, e.g.
+ *    `za_gt_jhb_sundowner_xxxx`) and the `loadshedding` schedule's `id` into
+ *    `scheduleId` (hyphens, e.g. `citypower-7`).
+ *
+ * 5. CHECK IT. Compare one slot against the City Power schedule the committee
+ *    already circulates, or against the EskomSePush app on a phone in the
+ *    suburb. If they disagree, you have the wrong block — do not ship it.
+ *
+ * WHY TWO IDS: ESP separated areas from schedules in API 3.1. The area id
+ * tells you where you are; the schedule id is what actually has the times on
+ * it. Storing the schedule id means the app needs two cheap calls at runtime
+ * (`/status` + `/schedule`) instead of three.
+ */
+export const LOADSHEDDING = {
+  /** ESP area id, underscores. Empty = not configured yet. */
+  areaId: '',
+
+  /** ESP schedule id for this block, hyphens. Empty = not configured yet. */
+  scheduleId: '',
+
+  /**
+   * TODO(client) — optional municipal override key on ESP's `/status` response.
+   *
+   * ESP's docs only name two keys for certain: `eskom` (national) and
+   * `capetown`. Johannesburg's key, if there is one, is not documented, so it
+   * is NOT guessed here. Leave this empty and the app uses the national stage.
+   *
+   * To fill it in: open `/city` as a committee member — the load-shedding panel
+   * lists every key ESP actually returned. If one of them is clearly
+   * Johannesburg, put it here.
+   */
+  municipalityKey: '',
+
+  /**
+   * Human label for the block, shown to residents, e.g. "City Power Block 7".
+   * Leave empty to fall back to whatever name ESP returns for the schedule.
+   */
+  blockLabel: '',
+} as const;
+
+/** True once the committee has actually configured a block. */
+export function isLoadSheddingConfigured(): boolean {
+  return LOADSHEDDING.scheduleId.trim().length > 0;
+}
+
+// ─── ESP API constants (verified against the live OpenAPI spec) ──────────────
+
+/**
+ * Base URL for ESP Business API 3.1.
+ *
+ * Verified 2026-12-06 from https://developer.sepush.co.za/business/3.1/openapi.json
+ * (paths are `/business/3.1/...`, auth is an apiKey in the `token` header).
+ * API 2.0 is marked DEPRECATED; 3.1 is marked BETA.
+ */
+export const ESP_BASE_URL = 'https://developer.sepush.co.za/business/3.1';
+
+/** ESP sends the licence key in this header. Not `Authorization`. */
+export const ESP_TOKEN_HEADER = 'token';
+
+/**
+ * How long the app may serve a cached copy before calling ESP again.
+ *
+ * THIS IS A QUOTA BUDGET, NOT A PREFERENCE. ESP charges API credits per call
+ * and the plans (verified from the spec, 2026-12-06) are:
+ *
+ *   Personal       50 credits/day   (personal use only — see HANDOFF-A3.md)
+ *   Professional  200 credits/day
+ *   Enterprise    2 500+/day
+ *
+ * Most calls cost 1 credit. Calls per day = 86400 / ttl.
+ *
+ *   status  @ 600s  →  144/day
+ *   schedule@21600s →    4/day
+ *                      ─────────
+ *                      148/day   ← fits Professional (200) with headroom
+ *
+ * On a Personal token (50/day) raise `statusSeconds` to at least 2400 (36/day)
+ * and `scheduleSeconds` to 43200 (2/day) — 38/day total. Override without
+ * touching this file via `ESKOMSEPUSH_STATUS_TTL_SECONDS` and
+ * `ESKOMSEPUSH_SCHEDULE_TTL_SECONDS`.
+ *
+ * The asymmetry is deliberate: the national stage changes a few times a day at
+ * most, and a block's schedule almost never changes.
+ */
+export const ESP_CACHE = {
+  statusSeconds: 600,
+  scheduleSeconds: 21600,
+  /**
+   * Stop calling ESP when this few credits are left, and serve the cached copy
+   * instead. Without a floor, a bug in a loop burns the whole day's quota and
+   * the card goes dark for everyone until midnight UTC.
+   */
+  quotaFloor: 5,
+} as const;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Refuse collection
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * TODO(client) — set `day` to the weekday Pikitup collects in Sundowner Ext 7.
+ *
+ * Not filled in here because it is not published per-street anywhere we can
+ * verify, and a wrong bin day means a bin standing out all weekend. Until it is
+ * set, the City page says it has not been confirmed and points at Pikitup.
+ *
+ * How to confirm: ask Pikitup on 0860 562 874 or WhatsApp 082 779 1361 for the
+ * Sundowner Ext 7 collection day, or simply note which morning the truck comes
+ * and have two committee members agree before putting it here.
+ *
+ * 0 = Sunday … 6 = Saturday, matching `Date.prototype.getDay()`.
+ */
+export const REFUSE: {
+  day: 0 | 1 | 2 | 3 | 4 | 5 | 6 | null;
+  /** Anything else residents should know, e.g. "bins out by 06:00". */
+  note: string;
+} = {
+  day: null,
+  note: 'Bins out the night before — the truck can come early.',
+};
+
+const WEEKDAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+/** "Thursday", or null when the committee has not confirmed the day. */
+export function refuseDayName(): string | null {
+  return REFUSE.day === null ? null : WEEKDAY_NAMES[REFUSE.day];
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Who to phone
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// SOURCES — nothing below is invented:
+//   (a) app/contacts/page.tsx          — already live in the app
+//   (b) lib/services/municipalityService.ts — already used to submit faults
+//   (c) verified from the entity's own site on 2026-12-06 (marked inline)
+//
+// 0860 562 874 is Joburg Connect, the City of Johannesburg's single call
+// centre. It is listed on pikitup.co.za alongside 011 375 5555, which is why
+// the same number appears against several entities — it is one switchboard, not
+// a per-entity line. It is listed once here, as Joburg Connect, rather than
+// repeated under every entity as if each had its own number.
+//
+// The City Power number conflict A3 flagged is now resolved: City Power's own
+// public channels give 011 490 7484 for logging faults, plus the toll-free
+// 0800 202 925. The 011 490 7516 that was in app/contacts/page.tsx appears on
+// no official City Power channel and has been removed from the app.
+// (0800 003 156 is a separate line for following up a fault already logged,
+// 06h00-18h00 daily, and is deliberately not listed as a reporting number.)
+
+export const UTILITIES: UtilityContact[] = [
+  {
+    id: 'city-power',
+    name: 'City Power',
+    handles: 'Power off, sparking poles, meter problems, street lights',
+    phone: '011 490 7484', // City Power's own published call-centre number
+    phoneNote: 'Have your meter or account number ready — they ask first. Toll-free alternative: 0800 202 925.',
+    whatsapp: null,
+    email: null,
+    portalUrl: 'https://citypower.mobi/login', // (b) + verified 200
+    portalLabel: 'Log a fault on citypower.mobi',
+    icon: '⚡',
+  },
+  {
+    id: 'joburg-water',
+    name: 'Johannesburg Water',
+    handles: 'No water, burst pipes, leaking meters, sewer overflows',
+    phone: '011 688 1400', // (b) lib/services/municipalityService.ts
+    phoneNote: 'A sewer overflow is an emergency — say so in the first sentence.',
+    whatsapp: null,
+    email: 'fault@jwater.co.za', // (b)
+    portalUrl: 'https://customer.forcelink.net/joburg_water/login', // (b) + verified 200
+    portalLabel: 'Log a fault on the Joburg Water portal',
+    icon: '💧',
+  },
+  {
+    id: 'jra',
+    name: 'Joburg Roads Agency (JRA)',
+    handles: 'Potholes, traffic lights out, missing signs, blocked storm drains',
+    phone: '011 375 5555', // (a) app/contacts/page.tsx — JRA eServices
+    phoneNote: 'Or use Joburg Connect below and ask for roads.',
+    whatsapp: null,
+    email: 'hotline@jra.org.za', // (b)
+    portalUrl: 'https://www.jra.org.za/', // verified 200
+    portalLabel: 'JRA website and depot list',
+    icon: '🛣️',
+  },
+  {
+    id: 'pikitup',
+    name: 'Pikitup',
+    handles: 'Bins not collected, illegal dumping, skips',
+    phone: '011 712 5000', // (a) app/contacts/page.tsx
+    whatsapp: '27827791361', // (c) verified on pikitup.co.za — 082 779 1361
+    email: null,
+    portalUrl: 'https://pikitup.co.za/', // verified 200
+    portalLabel: 'Pikitup website',
+    icon: '♻️',
+  },
+  {
+    id: 'joburg-connect',
+    name: 'Joburg Connect',
+    handles: "The City's one call centre — use it when nobody else answers",
+    phone: '0860 562 874', // (a) + (b) + (c)
+    phoneNote: 'Choose the service you need from the menu. Ask for a reference number before you hang up.',
+    whatsapp: null,
+    email: null,
+    portalUrl: 'https://eservices.joburg.org.za/', // verified 200
+    portalLabel: 'Joburg e-Services',
+    icon: '🏙️',
+  },
+];
+
+/**
+ * TODO(client) — the JRA depot that covers the Randburg side.
+ *
+ * jra.org.za/contact-us lists depots by region (Region B is Strydom Park, on
+ * Malibongwe Road, which is the right side of town) but the page does not list
+ * Sundowner by name, so the depot is not asserted here. Phone Joburg Connect,
+ * give them your reference, and ask which depot it went to — then fill it in.
+ */
+export const JRA_DEPOT: { name: string; phone: string } | null = null;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// How to actually get this fixed
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Written from the process, not from an invented service standard. Where the
+// City's official turnaround time could not be verified, `expected` is null and
+// the UI says nothing rather than making a promise on the City's behalf.
+
+export const FIX_IT_PLAYBOOKS: FixItPlaybook[] = [
+  {
+    id: 'power-off',
+    title: 'Power is off and it is not load-shedding',
+    icon: '⚡',
+    expected: null,
+    steps: [
+      {
+        heading: 'Check it is not just your house',
+        body:
+          'Look at your trip switch and at your neighbours. If their lights are on, it is your side of the meter and City Power will not come out.',
+      },
+      {
+        heading: 'Check the load-shedding card first',
+        body:
+          'If the app says the block is off, it is off on schedule. Phoning does not bring it back sooner.',
+      },
+      {
+        heading: 'Phone City Power and get a reference',
+        body:
+          'Give the street and the nearest pole or meter number. Do not put the phone down without a reference number — without one there is no record that you phoned.',
+      },
+      {
+        heading: 'Log it on the app as well',
+        body:
+          'Report it under Faults so the committee can see how many houses are affected. Several reports with the same reference get taken more seriously than one.',
+      },
+      {
+        heading: 'Nothing after a day',
+        body:
+          'Phone back, quote the reference, and ask for it to be escalated and for the depot name. Then tell the committee — they take the reference to the ward councillor.',
+      },
+    ],
+  },
+  {
+    id: 'no-water',
+    title: 'No water, or water running down the street',
+    icon: '💧',
+    expected: null,
+    steps: [
+      {
+        heading: 'Look for a committee notice first',
+        body:
+          'Planned work and known bursts are posted on the home screen. If there is a notice, the reference and the time it is expected back are already on it.',
+      },
+      {
+        heading: 'Phone Johannesburg Water',
+        body:
+          'Say whether it is no water or a burst, and give the street and the nearest house number. A burst that is flooding the road is an emergency — use that word.',
+      },
+      {
+        heading: 'Write the reference down',
+        body:
+          'Everything after this depends on it. Send it to the committee so one person can chase on behalf of the whole street.',
+      },
+      {
+        heading: 'Sewer overflow is different',
+        body:
+          'Standing sewage is a health matter. Say "sewer overflow" and that there are children in the street, and ask for it to be logged as an emergency.',
+      },
+      {
+        heading: 'Still nothing',
+        body:
+          'Phone Joburg Connect, quote the reference, and ask them to escalate. Then give the reference to the committee for the councillor.',
+      },
+    ],
+  },
+  {
+    id: 'pothole',
+    title: 'Pothole, dead traffic light or blocked drain',
+    icon: '🛣️',
+    expected: null,
+    steps: [
+      {
+        heading: 'Report it in the app with a photo and a pin',
+        body:
+          'A photo with a GPS pin is the one thing that stops "we could not find it". Use Report a fault — the app sends it to the JRA for you.',
+      },
+      {
+        heading: 'A dead traffic light is urgent',
+        body:
+          'Say it is a traffic signal and name both roads at the intersection. Signals are handled separately from potholes and move faster.',
+      },
+      {
+        heading: 'Get the reference',
+        body:
+          'If you phone instead of using the app, ask for the reference and send it to the committee.',
+      },
+      {
+        heading: 'Nothing after a week',
+        body:
+          'Quote the reference to Joburg Connect and ask which depot has it. The committee escalates to the ward councillor with the reference and the photo.',
+      },
+    ],
+  },
+  {
+    id: 'refuse',
+    title: 'Bin not collected, or dumping on the verge',
+    icon: '♻️',
+    expected: null,
+    steps: [
+      {
+        heading: 'Leave the bin out',
+        body:
+          'Pikitup sometimes comes back the same day. Taking it in means the next truck has nothing to collect and the record says you were not out.',
+      },
+      {
+        heading: 'Report it the same day',
+        body:
+          'Phone Pikitup or send a WhatsApp with a photo. A missed collection reported two days later usually goes nowhere.',
+      },
+      {
+        heading: 'Dumping: photograph it before it grows',
+        body:
+          'A photo with the date is what gets a skip sent. Report the spot, not just the street — "the verge at the corner" is enough.',
+      },
+      {
+        heading: 'It keeps happening',
+        body:
+          'Tell the committee. A street with a pattern of missed collections is a different conversation with the depot than one house phoning each week.',
+      },
+    ],
+  },
+  {
+    id: 'nobody-answers',
+    title: 'Nobody is answering, or nothing is happening',
+    icon: '📣',
+    expected: null,
+    steps: [
+      {
+        heading: 'Reference number, every time',
+        body:
+          'Nothing can be chased without one. If you were not given a reference, the call did not create a job — phone again and ask for it specifically.',
+      },
+      {
+        heading: 'Ask for the depot',
+        body:
+          'Every fault sits with a regional depot. Once you know which one has yours, the committee can phone it directly instead of going through the call centre again.',
+      },
+      {
+        heading: 'Put it on the app',
+        body:
+          'One resident phoning is a complaint. Fifteen reports with references is a pattern, and the committee can take the pattern to the ward councillor.',
+      },
+      {
+        heading: 'Then the councillor',
+        body:
+          `The Ward ${SUBURB.ward} councillor can push a reference that has gone cold. Go through the committee so it arrives as one list rather than fifteen separate messages.`,
+      },
+    ],
+  },
+];
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Notice defaults
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** How long a notice stays up after it ends, unless the committee says otherwise. */
+export const NOTICE_KEEP_FOR_HOURS = 6;
+
+/** Hard ceiling on a notice's life, so an open-ended one still expires. */
+export const NOTICE_MAX_HOURS = 24 * 14;
+
+/** Plain-language labels for notice kinds — no jargon in the UI. */
+export const NOTICE_KIND_LABELS: Record<string, string> = {
+  loadshedding: 'Load-shedding',
+  power: 'Power',
+  water: 'Water',
+  roads: 'Roads',
+};
+
+export const NOTICE_KIND_ICONS: Record<string, string> = {
+  loadshedding: '🔌',
+  power: '⚡',
+  water: '💧',
+  roads: '🛣️',
+};

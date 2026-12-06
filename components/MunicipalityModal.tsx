@@ -50,9 +50,20 @@ export default function MunicipalityModal({ report, userId, onClose, onSubmitted
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        // API not configured — fall back to mailto
+        // This used to say "not configured" for every failure, which is wrong
+        // and unhelpful now that the route also refuses on permission and rate
+        // limit. Tell the committee member what actually happened; the mailto
+        // fallback is always there either way.
         setStep('info');
-        toast('Auto-email not configured. Use "Open Email App" below.');
+        const reason =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error.trim()
+            : res.status === 403
+              ? 'You need a committee role, with your email address verified, to send this.'
+              : res.status === 429
+                ? 'Too many emails sent in the last hour. Try again later.'
+                : 'Auto-email is not set up.';
+        toast(`${reason} Use "Open Email App" below.`, { duration: 6000 });
         return;
       }
 

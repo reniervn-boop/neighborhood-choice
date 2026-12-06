@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { updateNotificationPrefs } from '@/lib/services/userService';
 import { getUserReports } from '@/lib/services/reportService';
 import { Report } from '@/lib/types';
 import Link from 'next/link';
@@ -13,6 +12,7 @@ import { toast } from 'react-hot-toast';
 import AppHeader from '@/components/AppHeader';
 import LoadingScreen from '@/components/LoadingScreen';
 import MembershipActions from '@/components/profile/MembershipActions';
+import NotificationPermissionCard from '@/components/NotificationPermissionCard';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; label: string }> = {
   submitted:        { bg: '#FFF3E0', text: '#E65100', label: 'Submitted' },
@@ -21,30 +21,11 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; label: string }>
   submitted_to_jra: { bg: '#E3F2FD', text: '#1565C0', label: 'Sent to JRA' },
 };
 
-function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!value)}
-      className="relative inline-flex h-7 w-12 items-center rounded-full transition-colors flex-shrink-0"
-      style={{ backgroundColor: value ? 'var(--primary)' : '#d1d5db' }}
-    >
-      <span
-        className="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform"
-        style={{ transform: value ? 'translateX(26px)' : 'translateX(2px)' }}
-      />
-    </button>
-  );
-}
-
 export default function ProfilePage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [reports, setReports] = useState<Report[]>([]);
   const [loadingReports, setLoadingReports] = useState(true);
-  const [realTime, setRealTime] = useState(true);
-  const [weeklyDigest, setWeeklyDigest] = useState(true);
-  const [savingPrefs, setSavingPrefs] = useState(false);
 
   async function loadReports() {
     if (!user) return;
@@ -64,24 +45,9 @@ export default function ProfilePage() {
       return;
     }
     if (user) {
-      setRealTime(user.notificationPrefs.realTime);
-      setWeeklyDigest(user.notificationPrefs.weeklyDigest);
       loadReports();
     }
   }, [user, loading, router]);
-
-  const handleSavePrefs = async () => {
-    if (!user) return;
-    setSavingPrefs(true);
-    try {
-      await updateNotificationPrefs(user.uid, { realTime, weeklyDigest });
-      toast.success('Preferences saved');
-    } catch {
-      toast.error('Failed to save preferences');
-    } finally {
-      setSavingPrefs(false);
-    }
-  };
 
   const handleLogout = async () => {
     try {
@@ -175,39 +141,29 @@ export default function ProfilePage() {
         {/* Membership & Payments */}
         <MembershipActions user={user} />
 
-        {/* Notification Preferences */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="px-4 py-3 border-b border-gray-50">
-            <h3 className="font-bold text-gray-900 text-sm">Notifications</h3>
-          </div>
+        {/*
+          Notifications.
 
-          <div className="px-4 py-3 flex items-center justify-between border-b border-gray-50">
-            <div className="flex-1 pr-4">
-              <p className="text-sm font-semibold text-gray-900">Real-time alerts</p>
-              <p className="text-xs text-gray-400">Get notified when your report is reviewed</p>
-            </div>
-            <Toggle value={realTime} onChange={setRealTime} />
-          </div>
+          This used to be two switches — "Real-time alerts" and "Weekly digest"
+          — that wrote a preference nothing ever read, on a screen where both
+          were pre-ticked. The card below drives real per-topic push
+          subscriptions, defaults everything except security alerts to off, and
+          says plainly when this phone cannot receive push at all.
+        */}
+        <NotificationPermissionCard uid={user.uid} />
 
-          <div className="px-4 py-3 flex items-center justify-between">
-            <div className="flex-1 pr-4">
-              <p className="text-sm font-semibold text-gray-900">Weekly digest</p>
-              <p className="text-xs text-gray-400">Summary email every Monday</p>
-            </div>
-            <Toggle value={weeklyDigest} onChange={setWeeklyDigest} />
+        <Link
+          href="/notifications"
+          className="flex items-center justify-between bg-white rounded-2xl shadow-sm border border-gray-100 px-4 py-3.5"
+        >
+          <div>
+            <p className="text-sm font-bold text-gray-900">What I missed</p>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Alerts and updates sent to you, even with notifications off
+            </p>
           </div>
-
-          <div className="px-4 pb-4">
-            <button
-              onClick={handleSavePrefs}
-              disabled={savingPrefs}
-              className="w-full text-white font-bold py-3 rounded-xl transition-opacity text-sm disabled:opacity-60"
-              style={{ backgroundColor: 'var(--primary)' }}
-            >
-              {savingPrefs ? 'Saving...' : 'Save Preferences'}
-            </button>
-          </div>
-        </div>
+          <span className="text-gray-300 text-lg" aria-hidden>&rsaquo;</span>
+        </Link>
 
         {/* My Reports */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -247,7 +203,14 @@ export default function ProfilePage() {
               {reports.map((report) => {
                 const status = STATUS_COLORS[report.status] || STATUS_COLORS.submitted;
                 return (
-                  <div key={report.id} className="px-4 py-3">
+                  // Links to the fault's own timeline — logged, sent to the
+                  // City, chased, escalated, fixed. Without this the detail
+                  // page is only reachable from the post-submit screen.
+                  <Link
+                    key={report.id}
+                    href={`/reports/${report.id}`}
+                    className="block px-4 py-3 transition-colors hover:bg-gray-50"
+                  >
                     <div className="flex items-start justify-between gap-2 mb-1">
                       <p className="font-semibold text-gray-900 text-sm leading-tight">{report.title}</p>
                       <span
@@ -267,8 +230,9 @@ export default function ProfilePage() {
                           +{report.points} pts
                         </span>
                       )}
+                      <span className="text-xs text-gray-300" aria-hidden="true">›</span>
                     </div>
-                  </div>
+                  </Link>
                 );
               })}
             </div>
