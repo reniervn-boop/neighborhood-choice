@@ -7,15 +7,26 @@
  * what is off right now — and the things needed once a month are below. Nobody
  * scrolls past an answer they did not get.
  *
- *   1. Load-shedding for this block
- *   2. What is off right now (committee notices)
+ *   1. Power — load-shedding for this block
+ *   2. Reported — what the committee has posted
  *   3. Water — what neighbours report, and what the utility published
- *   4. Internet — is it the provider, or is it the house
+ *   4. Fibre — is it the provider, or is it the house
  *   5. Roads — closures, roadworks and flooding within 3 km
  *   6. Who to phone, and how to reach them
  *   7. Bin day
  *   8. How to actually get this fixed
  *   9. Committee: find our block (only for committee members)
+ *
+ * ── Why every block is folded ───────────────────────────────────────────────
+ * This screen grew from three sections to nine, and fully expanded it was
+ * several screens of scrolling with the answer somebody came for — "is the
+ * water off?" — four thumb-flicks down.
+ *
+ * Each block now shows its answer in one coloured line and opens for the
+ * detail. Anything that is not well opens itself, so a bad morning needs no
+ * taps at all and a good one is five short green rows. The rules the summary
+ * lines follow, especially the one about never colouring an unknown green,
+ * are in components/city/blockSummary.ts.
  */
 
 import { useEffect } from 'react';
@@ -43,36 +54,23 @@ import UtilityContacts from '@/components/city/UtilityContacts';
 import HowToGetItFixed from '@/components/city/HowToGetItFixed';
 import RefuseCard from '@/components/city/RefuseCard';
 import AreaLookupTool from '@/components/city/AreaLookupTool';
-
-function SectionHeading({
-  children,
-  note,
-}: {
-  children: React.ReactNode;
-  note?: string;
-}) {
-  return (
-    <div className="mb-2.5">
-      <h2
-        className="text-xs font-bold uppercase"
-        style={{
-          color: 'var(--text-muted)',
-          letterSpacing: 'var(--tracking-eyebrow)',
-        }}
-      >
-        {children}
-      </h2>
-      {note && (
-        <p
-          className="mt-0.5 leading-snug"
-          style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}
-        >
-          {note}
-        </p>
-      )}
-    </div>
-  );
-}
+import CityBlock from '@/components/city/CityBlock';
+import {
+  networkSummary,
+  noticesSummary,
+  powerSummary,
+  roadsSummary,
+  waterSummary,
+} from '@/components/city/blockSummary';
+import {
+  BoltIcon,
+  ConeIcon,
+  DropletIcon,
+  LightbulbIcon,
+  MegaphoneIcon,
+  PhoneIcon,
+  WifiIcon,
+} from '@/components/icons';
 
 export default function CityPage() {
   const { user, loading: authLoading, isStaff } = useAuth();
@@ -103,131 +101,182 @@ export default function CityPage() {
     >
       <AppHeader title="The City" showBack backHref="/" />
 
-      <div className="max-w-lg lg:max-w-3xl mx-auto px-4 lg:px-8 py-5 space-y-7">
-        {/* ── 1. Load-shedding ──────────────────────────────────────────── */}
-        <section>
-          <SectionHeading note={`${SUBURB.fullName} · Ward ${SUBURB.ward}`}>
-            Load-shedding
-          </SectionHeading>
-          <LoadSheddingPanel
-            view={loadShedding.view}
-            loading={loadShedding.loading}
-            failed={loadShedding.failed}
-            onRefresh={() => void loadShedding.refresh()}
-            isCommittee={isStaff}
-          />
-        </section>
+      <div className="max-w-lg lg:max-w-3xl mx-auto px-4 lg:px-8 py-5">
+        <p
+          className="mb-3"
+          style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2xs)' }}
+        >
+          {SUBURB.fullName} · Ward {SUBURB.ward}
+        </p>
 
-        {/* ── 2. What is off right now ──────────────────────────────────── */}
-        <section>
-          <SectionHeading note="Posted by the committee, with the City's reference number.">
-            What is off right now
-          </SectionHeading>
-          <CityNoticeList
-            notices={notices}
-            loading={noticesLoading}
-            error={noticesError}
-            emptyAction={
-              <Link
-                href="/report"
-                className="inline-block font-bold rounded-xl px-4 py-2.5"
-                style={{
-                  backgroundColor: 'var(--primary-bg)',
-                  color: 'var(--primary)',
-                  fontSize: 'var(--text-xs)',
-                }}
-              >
-                Report a fault
-              </Link>
-            }
-          />
-          {/*
-            The honest footnote to the committee's own notices: City Power's
-            Randburg channel is faster than this app will ever be, and 36 000
-            people already read it. Sending residents there costs this project
-            nothing and is the single most useful thing on the screen during a
-            real outage.
-          */}
-          <ChannelFollowCard
-            className="mt-3"
-            channels={channelsFor('power')}
-            heading="Faster than anything here"
-          />
-        </section>
+        <div className="space-y-2.5">
+          {/* ── 1. Power ────────────────────────────────────────────────── */}
+          <CityBlock
+            title="Power"
+            icon={<BoltIcon className="w-5 h-5" />}
+            {...powerSummary(loadShedding.view, loadShedding.loading, loadShedding.failed)}
+          >
+            <LoadSheddingPanel
+              view={loadShedding.view}
+              loading={loadShedding.loading}
+              failed={loadShedding.failed}
+              onRefresh={() => void loadShedding.refresh()}
+              isCommittee={isStaff}
+            />
+            {/*
+              The honest footnote to everything above it: City Power's Randburg
+              channel is faster than this app will ever be and 36 000 people
+              already read it. It sits under Power rather than under the
+              committee's notices because load reduction — which nobody
+              publishes a schedule for — is announced there and nowhere else.
+            */}
+            <ChannelFollowCard
+              className="mt-3"
+              channels={channelsFor('power')}
+              heading="Faster than anything here"
+            />
+          </CityBlock>
 
-        {/* ── 3. Water ──────────────────────────────────────────────────── */}
-        <section>
-          <SectionHeading note="What neighbours are reporting, and what Johannesburg Water has published.">
-            Water
-          </SectionHeading>
-          <WaterStatusPanel
-            reports={water.reports}
-            notices={water.notices}
-            loading={water.loading}
-            failed={water.failed}
-            onRefresh={() => void water.refresh()}
-            now={now}
-          />
-        </section>
+          {/* ── 2. What the committee has posted ───────────────────────── */}
+          <CityBlock
+            title="Reported"
+            icon={<MegaphoneIcon className="w-5 h-5" />}
+            {...noticesSummary(notices, noticesLoading, noticesError)}
+          >
+            <CityNoticeList
+              notices={notices}
+              loading={noticesLoading}
+              error={noticesError}
+              emptyAction={
+                <Link
+                  href="/report"
+                  className="inline-block font-bold rounded-xl px-4 py-2.5"
+                  style={{
+                    backgroundColor: 'var(--primary-bg)',
+                    color: 'var(--primary)',
+                    fontSize: 'var(--text-xs)',
+                  }}
+                >
+                  Report a fault
+                </Link>
+              }
+            />
+          </CityBlock>
 
-        {/* ── 4. Internet ───────────────────────────────────────────────── */}
-        <section>
-          <SectionHeading note="Is it the provider, or is it something in the house?">
-            Internet
-          </SectionHeading>
-          <NetworkStatusPanel
-            view={network.view}
-            loading={network.loading}
-            failed={network.failed}
-            onRefresh={() => void network.refresh()}
-            now={now}
-          />
-        </section>
+          {/* ── 3. Water ───────────────────────────────────────────────── */}
+          <CityBlock
+            title="Water"
+            icon={<DropletIcon className="w-5 h-5" />}
+            {...waterSummary(water.reports, water.notices, water.loading, water.failed)}
+          >
+            <WaterStatusPanel
+              reports={water.reports}
+              notices={water.notices}
+              loading={water.loading}
+              failed={water.failed}
+              onRefresh={() => void water.refresh()}
+              now={now}
+            />
+          </CityBlock>
 
-        {/* ── 5. Roads ──────────────────────────────────────────────────── */}
-        <section>
-          <SectionHeading note="Closures, roadworks and flooding on the way out of the suburb.">
-            Roads
-          </SectionHeading>
-          <RoadClosurePanel
-            view={roads.view}
-            loading={roads.loading}
-            failed={roads.failed}
-            onRefresh={() => void roads.refresh()}
-            now={now}
-          />
-        </section>
+          {/* ── 4. Fibre ───────────────────────────────────────────────── */}
+          <CityBlock
+            title="Fibre"
+            icon={<WifiIcon className="w-5 h-5" />}
+            {...networkSummary(network.view, network.loading, network.failed)}
+          >
+            <NetworkStatusPanel
+              view={network.view}
+              loading={network.loading}
+              failed={network.failed}
+              onRefresh={() => void network.refresh()}
+              now={now}
+            />
+          </CityBlock>
 
-        {/* ── 6. Who to phone ───────────────────────────────────────────── */}
-        <section>
-          <SectionHeading note="Tap the green button to WhatsApp, the red one to call.">
-            Who to phone
-          </SectionHeading>
-          <UtilityContacts />
-        </section>
+          {/* ── 5. Roads ───────────────────────────────────────────────── */}
+          <CityBlock
+            title="Roads"
+            icon={<ConeIcon className="w-5 h-5" />}
+            {...roadsSummary(roads.view, roads.loading, roads.failed)}
+          >
+            <RoadClosurePanel
+              view={roads.view}
+              loading={roads.loading}
+              failed={roads.failed}
+              onRefresh={() => void roads.refresh()}
+              now={now}
+            />
+          </CityBlock>
+        </div>
 
-        {/* ── 7. Bin day ────────────────────────────────────────────────── */}
-        <section>
-          <SectionHeading>Refuse collection</SectionHeading>
-          <RefuseCard />
-        </section>
+        {/*
+          Reference, not status.
 
-        {/* ── 8. The playbook ───────────────────────────────────────────── */}
-        <section>
-          <SectionHeading note="Which number first, what to demand, and what to do when nothing happens.">
-            How to actually get this fixed
-          </SectionHeading>
-          <HowToGetItFixed />
-        </section>
+          These five never change colour and never open themselves — nothing
+          about a phone number is urgent until you need it, and a permanently
+          amber "bin day" row would cost the colours above their meaning.
+          Grouped under their own heading so the status blocks read as one set.
+        */}
+        <p
+          className="font-bold uppercase mt-6 mb-2.5"
+          style={{
+            color: 'var(--text-muted)',
+            fontSize: 'var(--text-2xs)',
+            letterSpacing: 'var(--tracking-eyebrow)',
+          }}
+        >
+          When you need it
+        </p>
+
+        <div className="space-y-2.5">
+          {/* ── 6. Who to phone ────────────────────────────────────────── */}
+          <CityBlock
+            title="Who to phone"
+            icon={<PhoneIcon className="w-5 h-5" />}
+            tone="neutral"
+            summary="City Power, Joburg Water, the ward councillor"
+            defaultOpen={false}
+          >
+            <UtilityContacts />
+          </CityBlock>
+
+          {/* ── 7. Bin day ─────────────────────────────────────────────── */}
+          <CityBlock
+            title="Refuse"
+            icon={<ConeIcon className="w-5 h-5" />}
+            tone="neutral"
+            summary="When Pikitup collects, and what they take"
+            defaultOpen={false}
+          >
+            <RefuseCard />
+          </CityBlock>
+
+          {/* ── 8. The playbook ────────────────────────────────────────── */}
+          <CityBlock
+            title="Getting it fixed"
+            icon={<LightbulbIcon className="w-5 h-5" />}
+            tone="neutral"
+            summary="Which number first, and what to do when nothing happens"
+            defaultOpen={false}
+          >
+            <HowToGetItFixed />
+          </CityBlock>
+        </div>
 
         {/* ── 9. Committee setup ────────────────────────────────────────── */}
         {isStaff && (
-          <section>
-            <SectionHeading note="Committee only — residents do not see this.">
-              Setting up load-shedding
-            </SectionHeading>
-            <AreaLookupTool />
-          </section>
+          <div className="mt-2.5">
+            <CityBlock
+              title="Committee only"
+              icon={<BoltIcon className="w-5 h-5" />}
+              tone="neutral"
+              summary="Find our load-shedding block"
+              defaultOpen={false}
+            >
+              <AreaLookupTool />
+            </CityBlock>
+          </div>
         )}
       </div>
     </div>
