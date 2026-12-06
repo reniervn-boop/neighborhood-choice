@@ -476,3 +476,129 @@ Neighbourhood Watch — ${WARD_LABEL} Community App
 
   return { subject, text, html: preHtml(text) };
 }
+
+// ─── Shareable ticket (clipboard and WhatsApp) ────────────────────────────────
+
+/**
+ * The ticket as a resident sends it themselves.
+ *
+ * Why this is not just `formatEmailBody`: the email version is laid out with
+ * box-drawing rules and column-aligned labels, which assume a monospace font.
+ * WhatsApp renders in a proportional font and collapses runs of spaces, so
+ * pasting the email body into a chat produces a ragged mess with stray dashes
+ * through it. The committee would have stopped using it after one try.
+ *
+ * So this builds the same agreed field order — Name, Cell, Address, Ref, Date
+ * and Time, Issue, Ward Councillor — in a form that survives the paste. Two
+ * styles, because the destinations differ:
+ *
+ *   whatsapp  `*Label:*` — WhatsApp's own bold markup. Renders bold in the
+ *             chat and still reads fine anywhere that shows the asterisks.
+ *   plain     No markup, for an SMS, an email the resident writes themselves,
+ *             or the City's own web form.
+ *
+ * Nothing is invented. A field the app does not hold says so in words a call
+ * centre agent can act on ("not supplied") rather than being left blank, which
+ * is what made the City email us back asking for details we already had.
+ */
+export function formatTicketForSharing(
+  report: ReportSummary,
+  options?: { style?: 'whatsapp' | 'plain'; authority?: Authority },
+): string {
+  const whatsapp = options?.style !== 'plain';
+  const b = (label: string) => (whatsapp ? `*${label}:*` : `${label}:`);
+
+  // Only name an agency if one genuinely owns this category.
+  //
+  // getAuthorityForCategory never returns nothing: anything unclaimed falls
+  // back to the Revenue Department. That is fine for an internal lookup and
+  // wrong to print on a ticket a resident pastes into a group chat, because a
+  // fallback reads exactly like a decision. Add a category tomorrow and forget
+  // to map it, and this would tell residents to phone the billing department
+  // about it. Silence beats a confidently wrong address.
+  //
+  // Note this does NOT change today's output for 'Other': Revenue really does
+  // claim that category (see AUTHORITIES), so 'Other' faults are routed to
+  // billing by design, here and in the email the app sends.
+  const claimed = AUTHORITIES.find((a) => a.categories.includes(report.category));
+  const authority = options?.authority ?? claimed;
+  const councillorLine =
+    report.wardNumber === undefined
+      ? WARD_COUNCILLOR_LABEL
+      : wardCouncillorLine(report.wardNumber);
+
+  const logged = new Date(report.createdAt).toLocaleString('en-ZA', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const lines: string[] = [
+    whatsapp ? `*FAULT REPORT — ${WARD.suburb}*` : `FAULT REPORT — ${WARD.suburb}`,
+    '',
+    `${b('Name')} ${report.reporterName?.trim() || 'Not supplied'}`,
+    `${b('Cell')} ${report.reporterCell?.trim() || 'Not supplied'}`,
+    `${b('Address')} ${report.location.address || 'See map link below'}`,
+    `${b('Ref')} ${report.councilReference?.trim() || 'Awaiting your reference'}`,
+    `${b('Date & Time logged')} ${logged}`,
+    `${b('Issue')} ${categoryWords(report.category)} — ${report.title}`,
+    `${b('Ward Councillor')} ${councillorLine}`,
+  ];
+
+  // The description only earns a line when the resident actually wrote one.
+  const detail = report.description?.trim();
+  if (detail) lines.push(`${b('Detail')} ${detail}`);
+
+  lines.push(
+    '',
+    `${b('Location')} https://www.google.com/maps?q=${report.location.lat},${report.location.lng}`,
+  );
+  if (authority) lines.push(`${b('Reported to')} ${authority.name}`);
+  lines.push(`${b('Our reference')} ${report.id}`);
+
+  if (report.photos?.length) {
+    lines.push(
+      `${b('Photos')} ${report.photos.length} attached in the resident's app record`,
+    );
+  }
+
+  lines.push(
+    '',
+    `Logged via the ${WARD.suburb} Residents' Association app. Please reply with your reference number so we can track it.`,
+  );
+
+  return lines.join('\n');
+}
+
+/**
+ * A `https://wa.me/` link that opens WhatsApp with the ticket already typed.
+ *
+ * `wa.me` with no number opens the contact picker, which is what we want for a
+ * resident sharing to whichever group or agency they choose. Pass `phone` (any
+ * format — it is reduced to digits) to aim it at one recipient, e.g. the City
+ * Power WhatsApp line.
+ */
+export function whatsappShareUrl(text: string, phone?: string): string {
+  const base = (() => {
+    const digits = phone?.replace(/\D/g, '');
+    if (!digits) return 'https://wa.me/';
+
+    // wa.me only accepts full international format, with no leading + or 0.
+    // Every number in this app is stored the way a South African writes it —
+    // `011 490 7484` — and stripping non-digits alone yields `0114907484`,
+    // which wa.me reads as an invalid country code and rejects outright. The
+    // button looked fine and opened an error page.
+    //
+    // A leading 0 is the national trunk prefix: drop it and prepend 27.
+    // A number already starting 27 is left alone, as is anything else, which
+    // is assumed to carry its own country code.
+    const msisdn = digits.startsWith('0')
+      ? `27${digits.slice(1)}`
+      : digits;
+    return `https://wa.me/${msisdn}`;
+  })();
+
+  return `${base}?text=${encodeURIComponent(text)}`;
+}

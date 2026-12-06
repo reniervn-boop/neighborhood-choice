@@ -319,6 +319,16 @@ export async function POST(request: NextRequest) {
       {
         status: 'submitted_to_jra',
         sentToAgencyAt: sentAt,
+        // Which agency, recorded on the report itself.
+        //
+        // Until now the only trace of WHO got the ticket was the sentence in
+        // the timeline event. That reads fine to the resident and is useless to
+        // the committee: you cannot filter a sentence, so nobody could answer
+        // "how many of our tickets is City Power sitting on?" without opening
+        // every report one at a time. The id is the filterable version and the
+        // name is what a chase list shows without a lookup table.
+        sentToAgencyId: authority.id,
+        sentToAgencyName: authority.shortName,
         ...(data?.id ? { lastAgencyEmailId: data.id } : {}),
       },
       idToken,

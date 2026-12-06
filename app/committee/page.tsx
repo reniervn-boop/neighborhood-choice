@@ -13,6 +13,7 @@ import NewsletterManager from '@/components/committee/NewsletterManager';
 import FaultReportsManager from '@/components/committee/FaultReportsManager';
 import DocumentManager from '@/components/committee/DocumentManager';
 import EscalationsManager from '@/components/committee/EscalationsManager';
+import TicketTracker from '@/components/committee/TicketTracker';
 import MembersManager from '@/components/committee/MembersManager';
 import ListingsManager from '@/components/committee/ListingsManager';
 import RequestsManager from '@/components/committee/RequestsManager';
@@ -22,7 +23,7 @@ import AuditLogViewer from '@/components/committee/AuditLogViewer';
 import { seedNewsletter2026 } from '@/lib/data/seedFunctions';
 import { createNewsletter } from '@/lib/services/newsletterService';
 
-type Tab = 'announcement' | 'alert' | 'city' | 'agm' | 'finance' | 'newsletter' | 'reports' | 'documents' | 'escalations' | 'members' | 'prospectus' | 'requests' | 'moderation' | 'audit';
+type Tab = 'announcement' | 'alert' | 'city' | 'agm' | 'finance' | 'newsletter' | 'reports' | 'chase' | 'documents' | 'escalations' | 'members' | 'prospectus' | 'requests' | 'moderation' | 'audit';
 
 export default function CommitteePage() {
   const router = useRouter();
@@ -71,6 +72,7 @@ export default function CommitteePage() {
     { id: 'newsletter',   label: 'Newsletter',   icon: '📰' },
     { id: 'documents',    label: 'Documents',    icon: '📁' },
     { id: 'reports',      label: 'Faults',       icon: '🛠️' },
+    { id: 'chase',        label: 'Chase list',   icon: '📞' },
     { id: 'escalations',  label: 'Escalations',  icon: '⚡' },
     { id: 'members',      label: 'Members & BOD', icon: '👥' },
     { id: 'prospectus',   label: 'Prospectus',   icon: '🏘️' },
@@ -224,6 +226,9 @@ export default function CommitteePage() {
         {tab === 'reports' && (
           <FaultReportsManager userId={user.uid} userName={user.name} />
         )}
+
+        {/* Chase list — what the City owes us an answer on */}
+        {tab === 'chase' && <TicketTracker />}
 
         {/* Moderation tab — the one with a published response-time commitment */}
         {tab === 'moderation' && <ModerationQueue userId={user.uid} userName={user.name} />}

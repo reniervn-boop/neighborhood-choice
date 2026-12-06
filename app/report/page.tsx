@@ -27,6 +27,8 @@ import {
   ReportSummary,
 } from '@/lib/services/municipalityService';
 import { slaWindowLabel } from '@/lib/services/slaService';
+import { DEFAULT_WARD_NUMBER } from '@/lib/data/wardConfig';
+import ShareTicket from '@/components/reports/ShareTicket';
 
 /** A photo the resident picked, after compression. */
 interface PickedPhoto {
@@ -207,6 +209,12 @@ export default function ReportPage() {
         createdAt: Date.now(),
         reporterName: user.name,
         reporterBlock: user.unitBlock,
+        // The cell goes in so the shared ticket carries it. Without this the
+        // ticket read "Cell: Not supplied" while the number sat in the
+        // resident's own profile — exactly the blank field the City used to
+        // email us back about.
+        reporterCell: user.cell ?? user.phone,
+        wardNumber: DEFAULT_WARD_NUMBER,
       });
       toast.success('Logged. You can follow it from here on.');
     } catch (error) {
@@ -265,6 +273,15 @@ export default function ReportPage() {
           >
             Follow this report →
           </Link>
+
+          {/* Share it yourself — the street group, the complex manager, the
+              call centre. Faults only: a reward submission is not a ticket
+              anybody needs to chase. */}
+          {!isReward && (
+            <div className="shadow-sm border border-gray-100 rounded-2xl overflow-hidden">
+              <ShareTicket report={submittedReport} heading="Send it on yourself" />
+            </div>
+          )}
 
           {/* Reward submissions: no municipality step — just a thank-you */}
           {isReward && (

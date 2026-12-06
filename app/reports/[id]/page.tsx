@@ -16,6 +16,8 @@ import {
   getAuthorityForCategory,
 } from '@/lib/services/municipalityService';
 import { escalationStatus, isFinished, slaWindowLabel } from '@/lib/services/slaService';
+import ShareTicket from '@/components/reports/ShareTicket';
+import { DEFAULT_WARD_NUMBER } from '@/lib/data/wardConfig';
 import type { LifecycleReport, ReportEvent } from '@/lib/types/reports';
 import { isRewardCategory } from '@/lib/types';
 import { DATA_TIMEOUT_MS, withTimeout } from '@/lib/utils/async';
@@ -151,6 +153,17 @@ export default function ReportDetailPage() {
     location: report.location,
     photos: report.photos,
     createdAt: report.createdAt,
+    // Reporter details only when the person reading this IS the reporter.
+    // A committee member opening somebody else's fault must not have their own
+    // name and number pasted into the ticket as the person who reported it.
+    ...(mine
+      ? {
+          reporterName: user.name,
+          reporterCell: user.cell ?? user.phone,
+          wardNumber: DEFAULT_WARD_NUMBER,
+        }
+      : {}),
+    councilReference: reference,
   };
 
   return (
@@ -288,6 +301,16 @@ export default function ReportDetailPage() {
                 </a>
               )}
             </div>
+          </div>
+        )}
+
+        {/* ── Share it on ──────────────────────────────────────────────
+            Placed after the agency actions and before the timeline, because
+            it is the same kind of thing: something you can do about the fault
+            right now. Rewards are excluded — there is no ticket to share. */}
+        {!reward && (
+          <div className="shadow-sm border border-gray-100 rounded-2xl overflow-hidden">
+            <ShareTicket report={summary} />
           </div>
         )}
 

@@ -79,6 +79,10 @@ export interface ReportLifecycleFields {
   escalationEmailSentAt?: number;
   /** When the Association last emailed the agency about it from the app. */
   sentToAgencyAt?: number;
+  /** Which agency got it — the stable id, for filtering a chase list. */
+  sentToAgencyId?: string;
+  /** The same agency's short name, so a list can name it without a lookup. */
+  sentToAgencyName?: string;
   /** Resend's id for that email, so a bounce can be traced. */
   lastAgencyEmailId?: string;
   /** Set when a "fixed" mark was undone, so the timeline can say so. */
