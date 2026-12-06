@@ -229,6 +229,14 @@ export const DESTINATIONS: Destination[] = [
     newThisRound: true,
   },
   {
+    href: '/councillors',
+    label: 'Find your councillor',
+    sub: 'Every councillor elected in 2026 — search by ward, name or party',
+    Icon: LandmarkIcon,
+    group: 'neighbourhood',
+    newThisRound: true,
+  },
+  {
     href: '/network',
     // Was 'Known outages', which collided with the Outages tab the moment
     // /city was renamed — two rows called outages going to different screens.

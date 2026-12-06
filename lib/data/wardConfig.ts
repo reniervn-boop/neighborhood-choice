@@ -119,6 +119,8 @@ export function wardConfigGaps(): string[] {
 // the app then says plainly that it has no councillor on file for it instead
 // of inventing one. Add a ward here the moment the committee confirms it.
 
+import { JHB_WARD_COUNCILLORS } from './jhbWardCouncillors';
+
 export interface WardOption {
   wardNumber: number;
   /** Suburbs this ward covers, for the picker's subtitle. */
@@ -126,13 +128,23 @@ export interface WardOption {
   councillor: WardConfig['councillor'];
 }
 
-export const WARDS: WardOption[] = [
-  {
-    wardNumber: WARD.wardNumber,
-    suburbs: [WARD.suburb, 'Sundowner', 'Honeydew'],
-    councillor: WARD.councillor,
-  },
-];
+// All 135 City of Johannesburg wards, from the IEC's elected-councillor list
+// (see lib/data/jhbWardCouncillors.ts). Our own ward keeps the committee's
+// hand-captured entry, because that is the only one with any contact detail
+// to add — the IEC list records who was elected and nothing more.
+export const WARDS: WardOption[] = Object.entries(JHB_WARD_COUNCILLORS)
+  .map(([ward, councillor]) => {
+    const wardNumber = Number(ward);
+    if (wardNumber === WARD.wardNumber) {
+      return {
+        wardNumber,
+        suburbs: [WARD.suburb, 'Sundowner', 'Honeydew'],
+        councillor: { ...WARD.councillor, party: councillor.party },
+      };
+    }
+    return { wardNumber, suburbs: [], councillor: { name: councillor.name, party: councillor.party } };
+  })
+  .sort((a, b) => a.wardNumber - b.wardNumber);
 
 /** The ward pre-selected on every form. */
 export const DEFAULT_WARD_NUMBER = WARD.wardNumber;
