@@ -94,12 +94,31 @@ publicProfiles/{uid} = { uid, name, firstName, points, badges, verified, updated
 `.env.local.example` documents every one with what happens if it is missing.
 The app degrades honestly without any of them, so you can add them over time.
 
+> **Checked on 2026-12-06 against the live project — one of these is set.**
+>
+> `vercel env ls production` returns `ESKOMSEPUSH_API_KEY` and the six
+> `NEXT_PUBLIC_FIREBASE_*` keys. Every other variable in the table below is
+> absent in production.
+>
+> That is not cosmetic, and it is easy to miss precisely because the app was
+> built to degrade honestly: every affected route still answers `200`, so a
+> smoke test that checks status codes passes while the feature does nothing.
+> Specifically, **with `FIREBASE_ADMIN_SDK_JSON_BASE64` unset, no push
+> notification has ever been delivered from production.** `getFirebaseAdmin()`
+> returns `null`, the fan-out logs and gives up, and the in-app inbox is the
+> only thing a resident ever sees. The same absence silently disables the
+> escalation sweep's writes and PayFast confirmation.
+>
+> Verify with `vercel env ls production` before believing any of this is
+> working, and re-check after each release. A `200` is not a working feature.
+
 | Variable | Without it |
 |---|---|
 | `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | No push. The in-app inbox still works. |
 | `FIREBASE_ADMIN_SDK_JSON_BASE64` | No push fan-out, no PayFast confirmation. |
 | `NOTIFY_SECRET` / `CRON_SECRET` | The cron routes refuse to run. They are never left open. |
 | `ESKOMSEPUSH_API_KEY` | City screen reads "Load-shedding is not set up yet". |
+| `ESKOMSEPUSH_REPORTS_TTL_SECONDS` | Optional. Defaults to 2h, which spends 24 of the 50 daily credits. Set `14400` to halve that. |
 | `TOMTOM_API_KEY` | City screen reads "Road closures are not connected yet". Never an empty list. |
 | `WHATSAPP_VERIFY_TOKEN` / `_APP_SECRET` / `_ALLOWED_SENDERS` | Nothing can be forwarded to the app. The committee's paste box still works. |
 | `CRON_FIREBASE_EMAIL` / `_PASSWORD` | The escalation sweep cannot write. One Firebase user with `role: "committee"`. |
