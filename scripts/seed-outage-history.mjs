@@ -83,7 +83,18 @@ async function commitAll(db, items, path, toDoc) {
   process.stdout.write('\n');
 }
 
-const PHONE = /(?:\+?27|0)\s?[6-8][0-9]\s?[0-9]{3}\s?[0-9]{4}/;
+/**
+ * A South African number, however WhatsApp dressed it up.
+ *
+ * Exports wrap numbers in bidirectional formatting marks (U+202A…U+202E) and
+ * sometimes use non-breaking spaces, so the marks are stripped before the test
+ * rather than matched around. An earlier Python version of this check tested
+ * JSON.stringify's ASCII-escaped output, where those marks become the literal
+ * text "\u202a" and silently break the match — it passed a record whose
+ * `reportedBy` was a phone number. This guard caught it. Keep it strict.
+ */
+const PHONE = /(?:\+?27|0)[\s\u00a0]?[6-8][0-9][\s\u00a0]?[0-9]{3}[\s\u00a0]?[0-9]{4}/;
+const stripMarks = (s) => s.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '');
 
 async function main() {
   const history = JSON.parse(readFileSync(HISTORY, 'utf8'));
@@ -92,7 +103,7 @@ async function main() {
   // Refuse to publish if a phone number has crept into the resident-readable
   // half. Better to fail the seed than to quietly widen who can read a number.
   const leaked = [...history.incidents, ...history.escalations].filter((r) =>
-    PHONE.test(JSON.stringify(r)),
+    PHONE.test(stripMarks(JSON.stringify(r))),
   );
   if (leaked.length) {
     console.error(`REFUSING TO SEED: ${leaked.length} resident-readable record(s) contain a phone number.`);
