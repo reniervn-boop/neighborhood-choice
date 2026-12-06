@@ -175,7 +175,34 @@ export const ESP_TOKEN_HEADER = 'token';
  * most, and a block's schedule almost never changes.
  */
 export const ESP_CACHE = {
-  statusSeconds: 600,
+  /**
+   * How long a stage reading is reused before ESP is asked again.
+   *
+   * 45 minutes, and the number is set by the licence rather than by taste.
+   * The live `x-ratelimit-limit` header on this association's key reads **50
+   * credits a day**, resetting at midnight UTC. Work the budget backwards:
+   *
+   *   schedule    4/day   (6h TTL, below)
+   *   status     32/day   (45min TTL — 86400 / 2700)
+   *   ──────────────────
+   *   total      36/day,  leaving 14 for area lookups and manual refreshes
+   *
+   * This was 600 seconds, which is 144 status calls a day — nearly three
+   * times the whole allowance. It would not have failed loudly: `quotaFloor`
+   * below would have stopped the calls around 45 credits and served the last
+   * saved copy, so the card would simply have frozen part-way through every
+   * afternoon and quietly shown stale times until midnight UTC.
+   *
+   * The cost of 45 minutes is that the stage number can lag by that much.
+   * That is the right thing to trade: the *times* come from the schedule,
+   * which is cached for six hours anyway and is what a resident actually
+   * plans around, and a stage that lags beats a card that stops.
+   *
+   * On a larger ESP plan, lower this with `ESKOMSEPUSH_STATUS_TTL_SECONDS`
+   * rather than editing here — the override exists so the licence can change
+   * without a deploy.
+   */
+  statusSeconds: 2700,
   scheduleSeconds: 21600,
   /**
    * Stop calling ESP when this few credits are left, and serve the cached copy
