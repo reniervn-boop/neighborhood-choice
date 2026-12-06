@@ -71,30 +71,63 @@ export const SUBURB = {
  * (`/status` + `/schedule`) instead of three.
  */
 export const LOADSHEDDING = {
-  /** ESP area id, underscores. Empty = not configured yet. */
-  areaId: '',
-
-  /** ESP schedule id for this block, hyphens. Empty = not configured yet. */
-  scheduleId: '',
+  /**
+   * ESP area id, underscores.
+   *
+   * Resolved 2026-12-06 against the live API. `areas_search?text=Sundowner`
+   * returns two City of Johannesburg matches, and the choice between them is
+   * not a coin toss:
+   *
+   *   za_gt_jhb_sundowner_iq47     "Sundowner"      3 schedules
+   *                                   jhbcitypower3-6, -10, -11
+   *   za_gt_jhb_sundownerext_9br6  "Sundowner Ext"  1 schedule
+   *                                   jhbcitypower3-6 (auto_enabled)
+   *
+   * "Sundowner Ext" is both the name match for Sundowner Ext 7 and the
+   * unambiguous one — a single auto-enabled schedule, so there is no guess
+   * about which of three blocks a resident is in.
+   */
+  areaId: 'za_gt_jhb_sundownerext_9br6',
 
   /**
-   * TODO(client) — optional municipal override key on ESP's `/status` response.
+   * ESP schedule id for this block, hyphens.
    *
-   * ESP's docs only name two keys for certain: `eskom` (national) and
-   * `capetown`. Johannesburg's key, if there is one, is not documented, so it
-   * is NOT guessed here. Leave this empty and the app uses the national stage.
+   * `schedule?id=jhbcitypower3-6` returns `name: "JHB City Power Block 6"`,
+   * seven days of slots, eight stages per day. Verified 2026-12-06.
    *
-   * To fill it in: open `/city` as a committee member — the load-shedding panel
-   * lists every key ESP actually returned. If one of them is clearly
-   * Johannesburg, put it here.
+   * ⚠️ STILL NEEDS A HUMAN CHECK IN THE SUBURB. This says ESP believes
+   * Sundowner Ext sits on City Power Block 6. Nobody has yet compared one of
+   * its slots against the City Power schedule the committee circulates, or
+   * against the EskomSePush phone app standing in Sundowner Ext 7. Until
+   * somebody does, treat the times as ESP's claim rather than as confirmed —
+   * and if they disagree, the block is wrong and this must change, because
+   * showing a neighbour the wrong block's times is worse than showing none.
+   */
+  scheduleId: 'jhbcitypower3-6',
+
+  /**
+   * Optional municipal override key on ESP's `/status` response.
+   *
+   * RESOLVED 2026-12-06 — deliberately left empty, and this is now a finding
+   * rather than a TODO. The live `/status` response contains exactly two keys:
+   *
+   *   { "capetown": {...}, "eskom": {...} }
+   *
+   * There is no Johannesburg key. ESP publishes a municipal stage only for
+   * Cape Town, so Johannesburg's stage *is* the national Eskom stage and the
+   * app is right to use it. Do not invent a key here: an unmatched key makes
+   * the card fall back silently, and a wrong one would report somebody else's
+   * stage as ours.
    */
   municipalityKey: '',
 
   /**
-   * Human label for the block, shown to residents, e.g. "City Power Block 7".
-   * Leave empty to fall back to whatever name ESP returns for the schedule.
+   * Human label for the block, shown to residents.
+   *
+   * ESP calls it "JHB City Power Block 6". Dropping the "JHB" because every
+   * reader of this app is in Johannesburg and the prefix only adds noise.
    */
-  blockLabel: '',
+  blockLabel: 'City Power Block 6',
 } as const;
 
 /** True once the committee has actually configured a block. */
