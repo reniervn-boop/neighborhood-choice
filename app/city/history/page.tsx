@@ -19,6 +19,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import AppHeader from '@/components/AppHeader';
 import TrackerCharts from '@/components/city/TrackerCharts';
+import ServiceMetrics from '@/components/city/ServiceMetrics';
 import LoadingScreen from '@/components/LoadingScreen';
 import { useAuth } from '@/lib/hooks/useAuth';
 import {
@@ -88,6 +89,17 @@ export default function OutageHistoryPage() {
   const [catFilter, setCatFilter] = useState<string | null>(null);
 
   const uid = user?.uid;
+
+  /**
+   * Whether the WhatsApp half has anything to show.
+   *
+   * Deliberately NOT `!error`. The fetch does not run at all until auth
+   * resolves, so early on there is no error and no data — and a block gated on
+   * `!error` rendered four zeros, which reads as "nothing ever happened in
+   * this suburb" rather than "we have not loaded it". Presence of data is the
+   * only honest test.
+   */
+  const hasChatData = incidents.length > 0 || escalations.length > 0;
 
   useEffect(() => {
     if (!authLoading && !user) router.replace('/auth/login');
@@ -168,7 +180,7 @@ export default function OutageHistoryPage() {
             Chat-derived, so it is hidden entirely when that data has not
             been seeded. A row of zeros reads as "nothing happened", which is
             the opposite of "we have not loaded it". */}
-        {!error && (
+        {hasChatData && (
         <div className="grid grid-cols-4 gap-2">
           {[
             { n: totals.total, label: 'Incidents', tone: '#111827' },
@@ -185,12 +197,25 @@ export default function OutageHistoryPage() {
           ))}
         </div>
         )}
-        {!error && (
+        {hasChatData && (
         <p className="text-[11px] text-gray-400 leading-relaxed">
           &ldquo;No outcome&rdquo; is the honest answer for {totals.unknown} of them: the thread
           simply stopped. Nobody said it was fixed and nobody said it wasn&apos;t.
         </p>
         )}
+
+        {/* ── Service view ─────────────────────────────────────────────
+            First on the page because it is the one a committee can act on:
+            availability, MTTR, MTBF, the restoration tail and where the
+            faults actually cluster. Everything below it is the evidence. */}
+        <div className="pt-1">
+          <h2 className="font-extrabold text-gray-900 text-sm mb-1">The ward as a service</h2>
+          <p className="text-xs text-gray-500 mb-3 leading-relaxed">
+            Availability, time-to-restore, time-between-faults, and how fast the councillor
+            answers &mdash; measured the way you would measure any other service.
+          </p>
+          <ServiceMetrics />
+        </div>
 
         {/* ── The logbook ──────────────────────────────────────────────
             Placed FIRST because it is the better evidence: the committee's
@@ -205,7 +230,7 @@ export default function OutageHistoryPage() {
           <TrackerCharts />
         </div>
 
-        {error ? (
+        {!hasChatData ? (
           <div className="pt-3">
             <h2 className="font-extrabold text-gray-900 text-sm mb-1">From the WhatsApp groups</h2>
             <p className="text-xs text-gray-500 leading-relaxed">
@@ -448,7 +473,7 @@ export default function OutageHistoryPage() {
          </>
         )}
 
-        {!error && (
+        {hasChatData && (
         <p className="text-[11px] text-gray-400 leading-relaxed">
           Source: WhatsApp exports of the Ward 134 councillor group and the Sundowner X7 community
           chat, 6 June – 6 December 2026. Categories were matched on wording, so a message that

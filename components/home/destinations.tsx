@@ -326,6 +326,18 @@ export const DESTINATIONS: Destination[] = [
     group: 'association',
   },
   {
+    // One route in to every dashboard. The individual screens stay exactly
+    // where they are — a resident with a burst pipe should still land on the
+    // Outages tab, not on an index. This is for whoever is running the
+    // association and arrives with "how are we doing?" instead.
+    href: '/dashboards',
+    label: 'All dashboards',
+    sub: 'Ward, neighbourhood and safety in one place',
+    Icon: ChartIcon,
+    group: 'association',
+    newThisRound: true,
+  },
+  {
     href: '/scoreboard',
     label: 'How the City is doing',
     sub: 'Faults fixed, faults overdue',
